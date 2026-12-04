@@ -1,0 +1,992 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Body Shop Job Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one phone-width column. Each car is a repair-order tag; a 7-segment strip shows where it sits on the line. */
+:root{
+  --bg:#e6eaed; --surface:#f5f7f8; --raised:#ffffff; --ink:#15202b; --muted:#536271; --line:#cbd3da;
+  --accent:#1b57c9; --accent-ink:#ffffff; --accent-soft:#dfe8fa;
+  --good:#17714a; --good-bg:#dcf2e5; --warn:#8f5300; --warn-bg:#fdeecd; --crit:#ad231c; --crit-bg:#fbe2df;
+  --display:"Barlow Condensed","Arial Narrow",Arial,sans-serif;
+  --body:"Barlow","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#10151a; --surface:#182028; --raised:#212b35; --ink:#e7edf2; --muted:#9babb9; --line:#34424f;
+    --accent:#77a6ff; --accent-ink:#0a1322; --accent-soft:#1d2f4f;
+    --good:#62d498; --good-bg:#153324; --warn:#f2b757; --warn-bg:#392b0f; --crit:#ff9087; --crit-bg:#3c1917;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#10151a; --surface:#182028; --raised:#212b35; --ink:#e7edf2; --muted:#9babb9; --line:#34424f;
+  --accent:#77a6ff; --accent-ink:#0a1322; --accent-soft:#1d2f4f;
+  --good:#62d498; --good-bg:#153324; --warn:#f2b757; --warn-bg:#392b0f; --crit:#ff9087; --crit-bg:#3c1917;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.4;-webkit-text-size-adjust:100%}
+button,input,select,textarea{font:inherit;color:inherit}
+h1,h2,h3{font-family:var(--display);font-weight:600;margin:0;text-wrap:balance;letter-spacing:.01em}
+.num{font-family:var(--display);font-variant-numeric:tabular-nums;font-weight:600}
+.wrap{max-width:720px;margin:0 auto;padding:0 16px 120px}
+header.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:2px solid var(--ink)}
+.topin{max-width:720px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:10px}
+.topin h1{font-size:26px;text-transform:uppercase;flex:1;min-width:0;line-height:1}
+.save{font-size:13px;color:var(--muted);white-space:nowrap}
+.save.bad{color:var(--crit);font-weight:600}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 14px;border-radius:8px;border:1.5px solid var(--line);background:var(--raised);font-weight:600;cursor:pointer;text-align:center}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.big{min-height:54px;font-size:18px;width:100%}
+.btn.ghost{background:transparent}
+.btn.danger{color:var(--crit);border-color:var(--crit);background:transparent}
+.btn.sm{min-height:36px;padding:4px 10px;font-size:14px}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.link{background:none;border:0;padding:6px 0;color:var(--accent);font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grow{flex:1;min-width:0}
+.stack{display:flex;flex-direction:column;gap:12px}
+.muted{color:var(--muted)}
+.small{font-size:14px}
+
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
+.tile{background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:10px 10px 8px;min-width:0}
+.tile .num{font-size:30px;line-height:1}
+.tile .lab{font-size:12.5px;color:var(--muted);line-height:1.2;margin-top:4px}
+.tile.ready{border-color:var(--good);background:var(--good-bg)}
+.tile.ready .num{color:var(--good)}
+
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.chipbtn{min-height:38px;padding:4px 12px;border-radius:999px;border:1.5px solid var(--line);background:transparent;font-weight:600;cursor:pointer}
+.chipbtn[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+input[type=text],input[type=search],input[type=number],input[type=date],select,textarea{width:100%;min-height:44px;padding:8px 10px;border-radius:8px;border:1.5px solid var(--line);background:var(--raised)}
+textarea{min-height:88px;resize:vertical}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:600;color:var(--muted)}
+label.f>*{font-weight:400;color:var(--ink);font-size:16px}
+label.ck{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1.5px solid var(--line);border-radius:8px;background:var(--raised);cursor:pointer}
+label.ck input{width:22px;height:22px;flex:none;margin-top:1px;accent-color:var(--accent)}
+
+.grp{font-family:var(--display);font-size:18px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:18px 0 8px;display:flex;gap:8px;align-items:baseline}
+.grp .num{color:var(--ink)}
+.card{display:flex;gap:12px;width:100%;text-align:left;background:var(--raised);border:1px solid var(--line);border-left:6px solid var(--accent);border-radius:8px;padding:12px;cursor:pointer;margin-bottom:8px}
+.card.attn{border-left-color:var(--warn)}
+.card.crit{border-left-color:var(--crit)}
+.card.done{border-left-color:var(--good)}
+.card h3{font-size:22px;line-height:1.1;overflow-wrap:anywhere}
+.thumb{width:64px;height:64px;border-radius:6px;object-fit:cover;flex:none;background:var(--surface)}
+.meta{font-size:14px;color:var(--muted);overflow-wrap:anywhere}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chip{font-size:13px;font-weight:600;padding:2px 8px;border-radius:4px;background:var(--surface);border:1px solid var(--line);white-space:nowrap}
+.chip.warn{background:var(--warn-bg);color:var(--warn);border-color:transparent}
+.chip.crit{background:var(--crit-bg);color:var(--crit);border-color:transparent}
+.chip.good{background:var(--good-bg);color:var(--good);border-color:transparent}
+.chip.fast{background:var(--ink);color:var(--bg);border-color:var(--ink);font-family:var(--display);font-size:15px;letter-spacing:.06em;text-transform:uppercase}
+
+.rail{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin-top:10px}
+.rail i{height:8px;border-radius:2px;background:var(--line);display:block}
+.rail i.on{background:var(--accent)}
+.rail i.now{background:var(--ink)}
+.rail.done i{background:var(--good)}
+.steps{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin-top:4px}
+.steps span{font-size:11px;line-height:1.15;color:var(--muted);text-align:center;overflow-wrap:anywhere}
+.steps span.now{color:var(--ink);font-weight:600}
+
+.sec{background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:14px;margin-top:12px}
+.sec>h2{font-size:20px;text-transform:uppercase;letter-spacing:.04em;margin-bottom:10px;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.sec>h2 .num{font-size:20px}
+.hero{margin-top:14px}
+.hero h2{font-size:34px;line-height:1.02;overflow-wrap:anywhere}
+.stage-now{font-family:var(--display);font-size:24px;text-transform:uppercase;letter-spacing:.03em;margin-top:12px}
+.alert{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 12px;border-radius:8px;font-weight:600;border-left:6px solid}
+.alert.warn{background:var(--warn-bg);color:var(--warn);border-color:var(--warn)}
+.alert.crit{background:var(--crit-bg);color:var(--crit);border-color:var(--crit)}
+.alert.good{background:var(--good-bg);color:var(--good);border-color:var(--good)}
+.alert.info{background:var(--accent-soft);color:var(--ink);border-color:var(--accent)}
+.alert .btn{background:var(--raised);color:var(--ink)}
+
+.split{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.half{border:1.5px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.half .num{font-size:32px;line-height:1}
+.half.paid{background:var(--good-bg);border-color:var(--good)}
+.half.rdy{border-color:var(--accent);background:var(--accent-soft)}
+.item{padding:10px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.item:first-of-type{border-top:0;padding-top:0}
+.item.ask{background:var(--warn-bg);margin:0 -14px;padding:10px 14px;border-top:0;border-left:6px solid var(--warn)}
+.item .name{font-weight:600;overflow-wrap:anywhere}
+.namebtn{background:none;border:0;padding:0;text-align:left;cursor:pointer;font-weight:600;text-decoration:underline dotted;text-underline-offset:4px;overflow-wrap:anywhere}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1.5px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{min-height:42px;border:0;border-left:1.5px solid var(--line);background:var(--raised);font-weight:600;cursor:pointer;padding:4px 6px;font-size:15px}
+.seg button:first-child{border-left:0}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.seg button.g[aria-pressed="true"]{background:var(--good);color:var(--raised)}
+.seg button.w[aria-pressed="true"]{background:var(--warn);color:var(--raised)}
+.seg button.c[aria-pressed="true"]{background:var(--crit);color:var(--raised)}
+.lrow{display:flex;gap:10px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line)}
+.lrow:first-of-type{border-top:0}
+.lrow .num{font-size:18px;white-space:nowrap}
+.lrow.off .num,.lrow.off .namebtn{color:var(--muted)}
+.note{padding:8px 0;border-top:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}
+.note:first-of-type{border-top:0}
+.note time,.log time{display:block;font-size:12.5px;color:var(--muted)}
+.log{font-size:14px;padding:4px 0}
+.empty{text-align:center;padding:36px 12px}
+.empty h2{font-size:30px;margin-bottom:8px}
+.fab{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 35%);z-index:4}
+.fab .btn{max-width:688px;margin:0 auto;display:flex;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+
+.scrim{position:fixed;inset:0;background:rgba(8,12,16,.55);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--surface);width:100%;max-width:720px;max-height:94%;border-radius:14px 14px 0 0;display:flex;flex-direction:column;border-top:3px solid var(--ink)}
+.sheet-h{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.sheet-h h2{font-size:24px;text-transform:uppercase;flex:1;min-width:0}
+.sheet-b{padding:14px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
+.sheet-f{padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line);display:flex;gap:8px}
+.sheet-f .btn{flex:1}
+.rline{border:1.5px solid var(--line);border-radius:8px;padding:10px;background:var(--raised);display:flex;flex-direction:column;gap:8px}
+.rline.unsure{border-color:var(--warn);border-left-width:6px}
+.rline.offl{opacity:.6}
+.rgrid{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:8px}
+.rgrid label.f{font-size:12.5px}
+.spin{width:22px;height:22px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:sp 1s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:4s}}
+.hide{display:none!important}
+@media (max-width:400px){.tile .num{font-size:26px}.hero h2{font-size:30px}.steps span{font-size:10px}}
+</style>
+</head>
+<body>
+<header class="top"><div class="topin">
+  <h1 id="title">Job Tracker</h1>
+  <span class="save" id="saveState" role="status"></span>
+  <button class="btn sm" id="setBtn" type="button">Settings</button>
+</div></header>
+<main class="wrap" id="app"></main>
+<div id="fab"></div>
+<div id="sheetHost"></div>
+<input type="file" id="pickEst" accept="image/*" multiple class="hide">
+<input type="file" id="pickCar" accept="image/*" multiple class="hide">
+
+<script>
+"use strict";
+/* ---------- constants ---------- */
+const STAGES=[
+  {k:"dis",  name:"Disassembly",       short:"Tear down", next:"Teardown done"},
+  {k:"plan", name:"Needs repair plan", short:"Plan",      next:"Repair plan done"},
+  {k:"rep",  name:"Needs repair",      short:"Repair",    next:"Repair done, send to paint"},
+  {k:"prep", name:"Prep",              short:"Prep",      next:"Prep done, going in the booth"},
+  {k:"paint",name:"Paint",             short:"Paint",     next:"Painted, start reassembly"},
+  {k:"re",   name:"Reassembly",        short:"Put back",  next:"Reassembly done"},
+  {k:"done", name:"Done",              short:"Done",      next:""}
+];
+const TYPES=[["body","Body"],["frame","Frame"],["structural","Structural"],["mechanical","Mechanical"],["refinish","Paint / refinish"],["other","Other"]];
+const TYPE_NAME=Object.fromEntries(TYPES);
+const DAYS=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+const LS_KEY="bodyshop.tracker.v1";
+
+/* ---------- state ---------- */
+const S={jobs:[],settings:{pct:75,mine:["body","frame","structural","mechanical"],weekStart:1},
+  view:{name:"list",id:null,filter:"open",q:""},load:"loading"};
+let sample=null,imgLimits=null;
+
+/* ---------- helpers ---------- */
+function h(tag,attrs,...kids){
+  const e=document.createElement(tag);
+  if(attrs)for(const k in attrs){const v=attrs[k];
+    if(v==null||v===false)continue;
+    if(k==="class")e.className=v;
+    else if(k.slice(0,2)==="on")e.addEventListener(k.slice(2),v);
+    else if(k==="checked"||k==="disabled"||k==="hidden")e[k]=!!v;
+    else e.setAttribute(k,v===true?"":String(v));
+  }
+  for(const c of kids.flat(Infinity)){if(c==null||c===false||c==="")continue;e.append(c.nodeType?c:document.createTextNode(String(c)));}
+  return e;
+}
+const $=id=>document.getElementById(id);
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const r1=n=>Math.round((Number(n)||0)*10)/10;
+const fh=n=>r1(n).toFixed(1);
+function num(v){if(typeof v==="number")return isFinite(v)?v:0;const m=String(v??"").replace(",",".").match(/-?\d+(\.\d+)?/);return m?parseFloat(m[0]):0;}
+const str=v=>v==null?"":String(v).trim();
+const norm=s=>str(s).toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+const fdate=t=>new Date(t).toLocaleDateString(undefined,{month:"short",day:"numeric"});
+const fdt=t=>new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+const job=id=>S.jobs.find(j=>j.id===id);
+function sel(id,opts,val,on){const s=h("select",{id,onchange:on});for(const [v,t] of opts)s.append(h("option",{value:v},t));s.value=String(val);return s;}
+function field(label,input){return h("label",{class:"f"},label,input);}
+function vehName(j){return [j.year,j.make,j.model].map(str).filter(Boolean).join(" ")||"Vehicle";}
+
+/* ---------- hours math (pure) ---------- */
+function calc(j,st){
+  st=st||S.settings;
+  const my=r1(j.labor.reduce((a,l)=>a+(st.mine.includes(l.type)?num(l.hrs):0),0));
+  const all=r1(j.labor.reduce((a,l)=>a+num(l.hrs),0));
+  const claims=j.claims||[];
+  const claimed=r1(claims.reduce((a,c)=>a+num(c.hrs),0));
+  const c1=claims.find(c=>c.kind==="first");
+  const total=j.total==="total";
+  const first=c1?r1(c1.hrs):r1(my*st.pct/100);
+  let ready=0,readyFirst=0,readyRest=0,readyTotal=0;
+  if(total){
+    if(num(j.totalHrs)>0&&!claims.some(c=>c.kind==="total"))readyTotal=r1(j.totalHrs);
+    ready=readyTotal;
+  }else{
+    if(!c1&&j.stage>=3&&first>0)readyFirst=first;
+    if(j.stage>=6)readyRest=r1(Math.max(0,my-claimed-readyFirst));
+    ready=r1(readyFirst+readyRest);
+  }
+  const rest=r1(Math.max(0,my-(c1?claimed:first)));       /* what is left after the first part */
+  const later=total?0:r1(Math.max(0,my-claimed-ready));   /* not claimable yet */
+  return {my,all,claimed,first,rest,c1:!!c1,ready,readyFirst,readyRest,readyTotal,later,over:claimed>my+0.05&&!total};
+}
+function weekStart(off){const d=new Date();d.setHours(0,0,0,0);const diff=(d.getDay()-S.settings.weekStart+7)%7;d.setDate(d.getDate()-diff+(off||0)*7);return d.getTime();}
+
+/* ---------- what needs attention ---------- */
+function attn(j){
+  const a=[],c=calc(j);
+  const ask=j.parts.filter(p=>p.status==="ask").length,ord=j.parts.filter(p=>p.status==="order").length;
+  const need=j.supps.filter(s=>s.status==="needed").length,asked=j.supps.filter(s=>s.status==="asked").length;
+  if(j.total==="possible")a.push({lv:"crit",t:"Possible total. Check before you order parts or do more work.",s:"Possible total"});
+  if(j.total==="total"){
+    if(c.readyTotal>0)a.push({lv:"good",t:"Claim "+fh(c.readyTotal)+" h for this total loss.",s:"Claim "+fh(c.readyTotal)+" h",act:"claim"});
+    return a;
+  }
+  if(ask)a.push({lv:"warn",t:"Ask about "+ask+" part"+(ask>1?"s":"")+": here, or need to order?",s:"Ask: "+ask+" part"+(ask>1?"s":"")});
+  if(ord)a.push({lv:"warn",t:ord+" part"+(ord>1?"s":"")+" still need"+(ord>1?"":"s")+" to be ordered.",s:"Order: "+ord});
+  if(need)a.push({lv:"crit",t:"Ask for an updated estimate.",s:"Ask for updated estimate"});
+  if(asked)a.push({lv:"warn",t:"Waiting on the updated estimate.",s:"Waiting on updated estimate"});
+  if(j.stage===2&&!j.paintTold)a.push({lv:"info",t:"When the repair is done, tell the paint shop the car is ready for prep.",s:"Tell paint shop when done"});
+  if(j.stage>=3&&j.stage<6&&!j.paintTold)a.push({lv:"crit",t:"Paint shop has not been told this car is ready for prep.",s:"Tell paint shop",act:"told"});
+  if(c.over)a.push({lv:"crit",t:"You claimed "+fh(c.claimed)+" h but your hours on this job now add to "+fh(c.my)+" h. Check the labor lines.",s:"Hours don't match"});
+  if(c.ready>0)a.push({lv:"good",t:"Ready to claim: "+fh(c.ready)+" h.",s:"Claim "+fh(c.ready)+" h",act:"claim"});
+  return a;
+}
+function isClosed(j){return j.total==="total"||j.stage>=6;}
+function needsMe(j){return attn(j).some(x=>x.lv!=="info");}
+
+/* ---------- storage ---------- */
+const Store={mode:"none",col:null,q:{},
+  async init(){
+    let db=null,user=null,id=null;
+    try{if(window.claude&&window.claude.use){[db,user]=await Promise.all([window.claude.use("db"),window.claude.use("user")]);}}catch(e){}
+    try{id=user?await user.id():null;}catch(e){}
+    if(db&&id){this.mode="cloud";this.col=db.collection("data/users/"+id);await this.loadCloud();}
+    else{this.mode="local";this.loadLocal();S.load="ready";}
+    render();
+  },
+  async loadCloud(){
+    S.load="loading";render();
+    try{
+      const snap=await Promise.race([this.col.limit(1000).get(),new Promise((_,rej)=>setTimeout(()=>rej({code:"timeout"}),10000))]);
+      const jobs=[];
+      for(const d of snap.docs){const data=JSON.parse(JSON.stringify(d.data()||{}));
+        if(d.id==="settings")Object.assign(S.settings,cleanSettings(data));
+        else if(d.id.indexOf("job_")===0)jobs.push(cleanJob(data,d.id.slice(4)));}
+      S.jobs=jobs;S.load="ready";this.loadedAt=Date.now();
+    }catch(e){S.load="error";}
+  },
+  loadLocal(){
+    try{const raw=JSON.parse(localStorage.getItem(LS_KEY)||"null");
+      if(raw){Object.assign(S.settings,cleanSettings(raw.settings||{}));S.jobs=(raw.jobs||[]).map(j=>cleanJob(j,j.id));}}catch(e){}
+  },
+  save(docId){
+    if(S.load!=="ready")return;
+    if(this.mode==="local"){
+      try{localStorage.setItem(LS_KEY,JSON.stringify({settings:S.settings,jobs:S.jobs}));this.localFail=false;}catch(e){this.localFail=true;}
+      showSave();return;
+    }
+    const p=this.q[docId]||(this.q[docId]={dirty:false,busy:false,fail:false,t:null,tries:0});
+    p.dirty=true;clearTimeout(p.t);p.t=setTimeout(()=>this.flush(docId),450);showSave();
+  },
+  async flush(docId){
+    const p=this.q[docId];if(!p||p.busy||!p.dirty)return;
+    p.busy=true;p.dirty=false;showSave();
+    try{
+      const ref=this.col.doc(docId);
+      if(docId==="settings")await ref.set(JSON.parse(JSON.stringify(S.settings)));
+      else{const j=job(docId.slice(4));if(j)await ref.set(JSON.parse(JSON.stringify(j)));else await ref.delete();}
+      p.fail=false;p.tries=0;
+    }catch(e){
+      p.dirty=true;p.fail=true;p.tries++;
+      if(p.tries===1&&(!e||e.code==="unavailable"))setTimeout(()=>{p.fail=false;this.flush(docId);},2500+Math.random()*1500);
+    }
+    p.busy=false;
+    if(p.dirty&&!p.fail)this.flush(docId);
+    showSave();
+  },
+  retry(){for(const k in this.q){this.q[k].fail=false;this.flush(k);}},
+  pending(){return Object.values(this.q).some(p=>p.dirty||p.busy);},
+  failed(){return Object.values(this.q).some(p=>p.fail);}
+};
+function cleanSettings(d){const o={};
+  if(num(d.pct)>=1&&num(d.pct)<=99)o.pct=Math.round(num(d.pct));
+  if(Array.isArray(d.mine))o.mine=d.mine.filter(t=>TYPE_NAME[t]);
+  if(num(d.weekStart)>=0&&num(d.weekStart)<=6)o.weekStart=Math.round(num(d.weekStart));
+  return o;}
+function cleanJob(d,id){
+  return {id:str(id)||uid(),ro:str(d.ro),year:str(d.year),make:str(d.make),model:str(d.model),color:str(d.color),vin:str(d.vin),insurer:str(d.insurer),
+    stage:Math.min(6,Math.max(0,Math.round(num(d.stage)))),fast4:!!d.fast4,total:["possible","total"].includes(d.total)?d.total:"",totalHrs:r1(d.totalHrs),
+    plan:str(d.plan),paintTold:d.paintTold&&d.paintTold.at?{at:num(d.paintTold.at),who:str(d.paintTold.who)}:null,
+    parts:(Array.isArray(d.parts)?d.parts:[]).map(p=>({id:str(p.id)||uid(),name:str(p.name),partNo:str(p.partNo),qty:Math.max(1,Math.round(num(p.qty))||1),
+      status:["ask","here","order","ordered"].includes(p.status)?p.status:"ask",eta:str(p.eta),src:str(p.src)})),
+    labor:(Array.isArray(d.labor)?d.labor:[]).map(l=>({id:str(l.id)||uid(),desc:str(l.desc),hrs:r1(l.hrs),type:TYPE_NAME[l.type]?l.type:"body",src:str(l.src)})),
+    supps:(Array.isArray(d.supps)?d.supps:[]).map(s=>({id:str(s.id)||uid(),reason:str(s.reason),status:["needed","asked","received"].includes(s.status)?s.status:"needed",
+      at:num(s.at),askedAt:num(s.askedAt),gotAt:num(s.gotAt)})),
+    claims:(Array.isArray(d.claims)?d.claims:[]).map(c=>({id:str(c.id)||uid(),kind:str(c.kind)||"extra",hrs:r1(c.hrs),at:num(c.at)})),
+    notes:(Array.isArray(d.notes)?d.notes:[]).map(n=>({id:str(n.id)||uid(),text:str(n.text),at:num(n.at)})),
+    log:(Array.isArray(d.log)?d.log:[]).map(l=>({t:str(l.t),at:num(l.at)})).slice(-80),
+    thumb:typeof d.thumb==="string"&&d.thumb.indexOf("data:image/jpeg;base64,")===0?d.thumb:"",
+    created:num(d.created)||Date.now()};
+}
+function touch(j,logText){if(logText){j.log.push({t:logText,at:Date.now()});if(j.log.length>80)j.log=j.log.slice(-80);}Store.save("job_"+j.id);render();}
+function showSave(){
+  const el=$("saveState");el.onclick=null;el.className="save";
+  if(S.load!=="ready"){el.textContent="";return;}
+  if(Store.mode==="local"){el.textContent=Store.localFail?"Not saving":"On this device";if(Store.localFail)el.className="save bad";return;}
+  if(Store.failed()){el.textContent="Not saved. Tap to retry";el.className="save bad";el.style.cursor="pointer";el.onclick=()=>Store.retry();return;}
+  el.style.cursor="";el.textContent=Store.pending()?"Saving…":"Saved";
+}
+
+/* ---------- sheets (dialogs) ---------- */
+let sheetClose=null,sheetLocked=false;
+function openSheet(title,body,footer,opts){
+  closeSheet();
+  const host=$("sheetHost");
+  const x=h("button",{class:"btn sm ghost",type:"button","aria-label":"Close",onclick:()=>closeSheet()},"Close");
+  const head=h("h2",{id:"sheetTitle",tabindex:"-1"},title);
+  const bodyEl=h("div",{class:"sheet-b"},body);
+  const sheet=h("div",{class:"sheet",role:"dialog","aria-modal":"true","aria-labelledby":"sheetTitle"},
+    h("div",{class:"sheet-h"},head,(opts&&opts.noClose)?null:x),bodyEl,footer?h("div",{class:"sheet-f"},footer):null);
+  const scrim=h("div",{class:"scrim",onclick:e=>{if(e.target===scrim&&!(opts&&opts.noClose))closeSheet();}},sheet);
+  host.append(scrim);sheetClose=(opts&&opts.onClose)||null;sheetLocked=!!(opts&&opts.noClose);
+  head.focus({preventScroll:true});
+  return bodyEl;
+}
+function closeSheet(){const host=$("sheetHost");if(!host.firstChild)return;const f=sheetClose;sheetClose=null;host.textContent="";if(f)f();}
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!sheetLocked)closeSheet();});
+function confirmSheet(title,text,yes,fn,danger){
+  openSheet(title,[h("p",{style:"margin:0"},text)],[
+    h("button",{class:"btn",type:"button",onclick:closeSheet},"Cancel"),
+    h("button",{class:"btn "+(danger?"danger":"pri"),type:"button",onclick:()=>{closeSheet();fn();}},yes)]);
+}
+function copyText(text,btn){
+  const ok=()=>{const o=btn.textContent;btn.textContent="Copied";setTimeout(()=>{btn.textContent=o;},1500);};
+  const manual=()=>{const ta=h("textarea",{id:"copyBox",readonly:true});ta.value=text;openSheet("Copy this",[h("p",{class:"muted",style:"margin:0"},"Press and hold the text, then choose Copy."),ta]);ta.focus();ta.select();};
+  try{navigator.clipboard.writeText(text).then(ok,manual);}catch(e){manual();}
+}
+
+/* ---------- render ---------- */
+function render(){
+  const app=$("app"),fab=$("fab");app.textContent="";fab.textContent="";
+  showSave();
+  if(S.load==="loading"){app.append(h("div",{class:"empty row",style:"justify-content:center"},h("span",{class:"spin"}),"Loading your jobs…"));return;}
+  if(S.load==="error"){app.append(h("div",{class:"empty stack"},h("h2",null,"Can't reach your saved jobs"),
+    h("p",{class:"muted"},"Your jobs are safe. The connection did not answer. Check your signal and try again."),
+    h("button",{class:"btn pri big",type:"button",onclick:()=>Store.loadCloud().then(render)},"Try again")));return;}
+  const j=S.view.name==="job"?job(S.view.id):null;
+  if(j)renderJob(app,j);else{S.view.name="list";renderList(app,fab);}
+}
+
+function renderList(app,fab){
+  $("title").textContent="Job Tracker";
+  const ws=weekStart(0),lw=weekStart(-1);
+  let wk=0,last=0,ready=0,later=0;
+  for(const j of S.jobs){const c=calc(j);ready+=c.ready;later+=c.later;
+    for(const cl of j.claims){if(cl.at>=ws)wk+=cl.hrs;else if(cl.at>=lw)last+=cl.hrs;}}
+  if(Store.mode==="local")app.append(h("div",{class:"alert warn",style:"margin-top:12px"},"Jobs are saved on this phone or computer only. Open this page signed in to Claude to keep them on your account."));
+  app.append(h("div",{class:"tiles"},
+    h("div",{class:"tile"},h("div",{class:"num"},fh(wk)),h("div",{class:"lab"},"hours claimed this week",h("br"),"last week "+fh(last))),
+    h("div",{class:"tile"+(ready>0?" ready":"")},h("div",{class:"num"},fh(ready)),h("div",{class:"lab"},"hours ready to claim now")),
+    h("div",{class:"tile"},h("div",{class:"num"},fh(later)),h("div",{class:"lab"},"hours still to earn on open cars"))));
+
+  if(!S.jobs.length){
+    app.append(h("div",{class:"empty stack"},h("h2",null,"No cars yet"),
+      h("p",{class:"muted"},"Add a car from a photo of its estimate. The parts and labor hours fill in, and you check them before they are saved."),
+      h("button",{class:"btn pri big",type:"button",onclick:addVehicleSheet},"Add a vehicle"),
+      h("button",{class:"btn big",type:"button",onclick:addExample},"Try it with an example car")));
+    return;
+  }
+  const f=S.view.filter;
+  const counts={open:S.jobs.filter(j=>!isClosed(j)).length,me:S.jobs.filter(needsMe).length,done:S.jobs.filter(isClosed).length};
+  const fb=(k,t)=>h("button",{class:"chipbtn",type:"button","aria-pressed":String(f===k),onclick:()=>{S.view.filter=k;render();}},t+" "+counts[k]);
+  const search=h("input",{type:"search",id:"q",placeholder:"Search RO, make, model",value:S.view.q,"aria-label":"Search jobs"});
+  search.addEventListener("input",()=>{S.view.q=search.value;drawCards();});
+  app.append(h("div",{class:"filters"},fb("open","On the floor"),fb("me","Needs me"),fb("done","Done")),search);
+  const listEl=h("div",{id:"cards"});app.append(listEl);
+  function drawCards(){
+    listEl.textContent="";
+    const q=norm(S.view.q);
+    let jobs=S.jobs.filter(j=>f==="open"?!isClosed(j):f==="me"?needsMe(j):isClosed(j));
+    if(q)jobs=jobs.filter(j=>norm([j.ro,j.year,j.make,j.model,j.color,j.insurer].join(" ")).includes(q));
+    if(!jobs.length){listEl.append(h("p",{class:"muted",style:"padding:20px 0"},q?"Nothing matches that search.":f==="me"?"Nothing needs you right now.":f==="done"?"No finished cars yet.":"No cars on the floor."));return;}
+    jobs.sort((a,b)=>(b.fast4-a.fast4)||(a.created-b.created));
+    const groups=[];
+    for(let s=0;s<7;s++)groups.push({name:STAGES[s].name,jobs:jobs.filter(j=>j.total!=="total"&&j.stage===s)});
+    groups.push({name:"Total loss",jobs:jobs.filter(j=>j.total==="total")});
+    for(const g of groups){if(!g.jobs.length)continue;
+      listEl.append(h("div",{class:"grp"},g.name,h("span",{class:"num"},g.jobs.length)));
+      for(const j of g.jobs)listEl.append(card(j));}
+  }
+  drawCards();
+  fab.append(h("div",{class:"fab"},h("button",{class:"btn pri big",type:"button",onclick:addVehicleSheet},"+ Add a vehicle")));
+}
+function rail(j){
+  if(j.total==="total")return null;
+  const r=h("div",{class:"rail"+(j.stage>=6?" done":""),role:"img","aria-label":"Step "+(j.stage+1)+" of 7: "+STAGES[j.stage].name});
+  for(let i=0;i<7;i++)r.append(h("i",{class:i<j.stage?"on":i===j.stage?"now":""}));
+  return r;
+}
+function card(j){
+  const a=attn(j),c=calc(j);
+  const lv=a.some(x=>x.lv==="crit")?" crit":a.some(x=>x.lv==="warn")?" attn":isClosed(j)?" done":"";
+  return h("button",{class:"card"+lv,type:"button",onclick:()=>{S.view={...S.view,name:"job",id:j.id};render();window.scrollTo(0,0);}},
+    j.thumb?h("img",{class:"thumb",src:j.thumb,alt:""}):null,
+    h("div",{class:"grow"},
+      h("h3",null,vehName(j)),
+      h("div",{class:"meta"},[j.ro?"RO "+j.ro:"No RO",j.color,fh(c.my)+" h mine",fh(c.claimed)+" h claimed"].filter(Boolean).join(" · ")),
+      rail(j),
+      h("div",{class:"chips"},j.fast4?h("span",{class:"chip fast"},"Fast 4"):null,
+        j.total==="total"?h("span",{class:"chip crit"},"Total loss"):null,
+        a.filter(x=>x.lv!=="info").map(x=>h("span",{class:"chip "+x.lv},x.s)))));
+}
+
+/* ---------- job page ---------- */
+function renderJob(app,j){
+  $("title").textContent=j.ro?"RO "+j.ro:"Job";
+  const c=calc(j),a=attn(j);
+  app.append(h("div",{class:"row",style:"margin-top:10px"},
+    h("button",{class:"btn sm",type:"button",onclick:()=>{S.view.name="list";render();}},"‹ All jobs"),
+    h("span",{class:"grow"}),
+    h("button",{class:"btn sm",type:"button",onclick:()=>vehicleSheet(j)},"Edit car")));
+  /* header */
+  const hero=h("div",{class:"hero row",style:"align-items:flex-start;flex-wrap:nowrap"},
+    j.thumb?h("img",{class:"thumb",src:j.thumb,alt:"Photo of the car"}):null,
+    h("div",{class:"grow"},h("h2",null,vehName(j)),
+      h("div",{class:"meta"},[j.ro?"RO "+j.ro:"No RO number",j.color,j.insurer,j.vin?"VIN "+j.vin:""].filter(Boolean).join(" · ")),
+      h("div",{class:"chips"},j.fast4?h("span",{class:"chip fast"},"Fast 4"):null,
+        j.total==="possible"?h("span",{class:"chip crit"},"Possible total"):null,
+        j.total==="total"?h("span",{class:"chip crit"},"Total loss"):null)));
+  app.append(hero);
+
+  /* stage */
+  const st=h("div",{class:"sec"});
+  if(j.total==="total"){
+    st.append(h("div",{class:"stage-now",style:"margin-top:0"},"Total loss. Work stopped."),
+      h("p",{class:"muted small",style:"margin:6px 0 0"},"Stopped at: "+STAGES[j.stage].name+". Enter the hours you get paid for this one under My hours."));
+  }else{
+    st.append(rail(j),h("div",{class:"steps","aria-hidden":"true"},STAGES.map((s,i)=>h("span",{class:i===j.stage?"now":""},s.short))),
+      h("div",{class:"stage-now"},(j.stage+1)+" of 7 · "+STAGES[j.stage].name));
+    if(j.stage<6)st.append(h("button",{class:"btn pri big",type:"button",style:"margin-top:10px",onclick:()=>advanceSheet(j)},STAGES[j.stage].next+" ›"));
+  }
+  app.append(st);
+
+  /* attention */
+  if(a.length)app.append(h("div",{class:"stack",style:"gap:8px;margin-top:12px"},a.map(x=>h("div",{class:"alert "+x.lv},h("span",{class:"grow"},x.t),
+    x.act==="claim"?h("button",{class:"btn sm",type:"button",onclick:()=>claimReady(j)},"Claim it"):
+    x.act==="told"?h("button",{class:"btn sm",type:"button",onclick:()=>{j.paintTold={at:Date.now(),who:""};touch(j,"Told paint shop: ready for prep");}},"I told them"):null))));
+
+  /* hours */
+  const hs=h("div",{class:"sec"},h("h2",null,"My hours",h("span",{class:"num"},fh(c.my)+" h")));
+  if(j.total==="total"){
+    const inp=h("input",{type:"number",id:"totalHrs",inputmode:"decimal",step:"0.1",min:"0",value:j.totalHrs||""});
+    hs.append(h("p",{class:"small muted",style:"margin:0 0 8px"},"A total loss is not finished, so the "+S.settings.pct+"/"+(100-S.settings.pct)+" split stops. Enter the hours the shop pays you for the work you did."),
+      h("div",{class:"row",style:"align-items:flex-end"},h("div",{class:"grow"},field("Hours to claim on this total",inp)),
+        h("button",{class:"btn",type:"button",onclick:()=>{j.totalHrs=r1(num(inp.value));touch(j,"Total loss hours set to "+fh(j.totalHrs)+" h");}},"Save")));
+  }else{
+    const p=S.settings.pct;
+    const h1=h("div",{class:"half"+(c.c1?" paid":c.readyFirst?" rdy":"")},h("div",{class:"small muted"},"First "+p+"%"),h("div",{class:"num"},fh(c.first)+" h"),
+      h("div",{class:"small"},c.c1?"Claimed "+fdate(j.claims.find(x=>x.kind==="first").at):j.stage>=3?"Ready to claim":"Yours when the car goes to paint"));
+    const restClaimed=c.c1&&j.stage>=6&&c.ready===0&&c.claimed>=c.my-0.05;
+    const h2=h("div",{class:"half"+(restClaimed?" paid":c.readyRest?" rdy":"")},h("div",{class:"small muted"},"Last "+(100-p)+"%"),h("div",{class:"num"},fh(restClaimed?r1(c.claimed-c.first):c.rest)+" h"),
+      h("div",{class:"small"},restClaimed?"Claimed":j.stage>=6?"Ready to claim":"Yours when reassembly is done"));
+    hs.append(h("div",{class:"split"},h1,h2));
+    if(c.ready>0)hs.append(h("button",{class:"btn pri",type:"button",style:"margin-top:10px;width:100%",onclick:()=>claimReady(j)},"Claim "+fh(c.ready)+" h now"));
+    else if(!c.c1&&c.first>0)hs.append(h("button",{class:"link",type:"button",onclick:()=>confirmSheet("Claim early?","The car has not gone to paint yet. Claim the first "+p+"% ("+fh(c.first)+" h) anyway?","Claim "+fh(c.first)+" h",()=>addClaim(j,"first",c.first))},"Claim the first "+p+"% early"));
+    hs.append(h("p",{class:"small muted",style:"margin:8px 0 0"},"All labor on the estimate: "+fh(c.all)+" h. Counted as yours: "+S.settings.mine.map(t=>TYPE_NAME[t]).join(", ")+"."));
+  }
+  if(j.claims.length){
+    hs.append(h("div",{style:"margin-top:10px"},j.claims.map(cl=>h("div",{class:"lrow"},
+      h("span",{class:"num"},fh(cl.hrs)+" h"),
+      h("span",{class:"grow small"},({first:"First part",final:"Final part",extra:"Added hours",total:"Total loss"})[cl.kind]||"Claim"," · ",fdate(cl.at)),
+      h("button",{class:"link small",type:"button",onclick:()=>confirmSheet("Undo this claim?","Remove the "+fh(cl.hrs)+" h claim from "+fdate(cl.at)+"?","Undo claim",()=>{j.claims=j.claims.filter(x=>x.id!==cl.id);touch(j,"Undid a "+fh(cl.hrs)+" h claim");},true)},"Undo")))));
+  }
+  app.append(hs);
+
+  /* parts */
+  const ask=j.parts.filter(p=>p.status==="ask").length,toOrder=j.parts.filter(p=>p.status==="order");
+  const ps=h("div",{class:"sec"},h("h2",null,"Parts",h("span",{class:"num"},j.parts.filter(p=>p.status==="here").length+" of "+j.parts.length+" here")));
+  if(!j.parts.length)ps.append(h("p",{class:"muted",style:"margin:0 0 10px"},"No parts on this job yet."));
+  const order={ask:0,order:1,ordered:2,here:3};
+  for(const p of [...j.parts].sort((x,y)=>order[x.status]-order[y.status])){
+    const sb=(k,t,cls)=>h("button",{type:"button",class:cls,"aria-pressed":String(p.status===k),onclick:()=>{p.status=k;touch(j);}},t);
+    ps.append(h("div",{class:"item"+(p.status==="ask"?" ask":"")},
+      h("div",{class:"row",style:"flex-wrap:nowrap;align-items:baseline"},
+        h("button",{class:"namebtn grow",type:"button",onclick:()=>partSheet(j,p)},(p.qty>1?p.qty+" × ":"")+(p.name||"Part")),
+        p.src==="photo"?h("span",{class:"chip"},"from photo"):p.src==="supp"?h("span",{class:"chip"},"updated est."):null),
+      p.status==="ask"?h("div",{class:"small",style:"font-weight:600"},"Ask: is this part here, or does it need to be ordered?"):null,
+      (p.partNo||p.eta)?h("div",{class:"meta"},[p.partNo?"Part # "+p.partNo:"",p.eta?"Due "+p.eta:""].filter(Boolean).join(" · ")):null,
+      h("div",{class:"seg",role:"group","aria-label":"Status of "+p.name},sb("here","Here","g"),sb("order","Need to order","c"),sb("ordered","Ordered","w"))));
+  }
+  const prow=h("div",{class:"row",style:"margin-top:12px"},
+    h("button",{class:"btn",type:"button",onclick:()=>partSheet(j,null)},"+ Add a part"));
+  if(imgLimits)prow.append(h("button",{class:"btn",type:"button",onclick:()=>pick("pickCar",files=>scanCar(files,j))},"Photo of the car → suggest parts"));
+  if(ask>1)prow.append(h("button",{class:"btn",type:"button",onclick:()=>confirmSheet("All parts are here?","Mark all "+ask+" parts you have not asked about as here?","Mark all here",()=>{j.parts.forEach(p=>{if(p.status==="ask")p.status="here";});touch(j,"Marked "+ask+" parts as here");})},"All "+ask+" are here"));
+  if(toOrder.length){const cb=h("button",{class:"btn",type:"button"},"Copy order list");
+    cb.addEventListener("click",()=>copyText("Parts to order"+(j.ro?" for RO "+j.ro:"")+" ("+vehName(j)+"):\n"+toOrder.map(p=>"- "+(p.qty>1?p.qty+" x ":"")+p.name+(p.partNo?" (#"+p.partNo+")":"")).join("\n"),cb));prow.append(cb);}
+  ps.append(prow);app.append(ps);
+
+  /* labor */
+  const ls=h("div",{class:"sec"},h("h2",null,"Labor lines",h("span",{class:"num"},fh(c.all)+" h")));
+  if(!j.labor.length)ls.append(h("p",{class:"muted",style:"margin:0 0 10px"},"No labor lines yet. Scan the estimate or add lines by hand."));
+  for(const l of j.labor){const mine=S.settings.mine.includes(l.type);
+    ls.append(h("div",{class:"lrow"+(mine?"":" off")},h("span",{class:"num"},fh(l.hrs)),
+      h("button",{class:"namebtn grow",type:"button",onclick:()=>laborSheet(j,l)},l.desc||"Labor"),
+      h("span",{class:"chip"},TYPE_NAME[l.type]+(mine?"":" · not mine"))));}
+  const lrow=h("div",{class:"row",style:"margin-top:12px"},h("button",{class:"btn",type:"button",onclick:()=>laborSheet(j,null)},"+ Add labor"));
+  if(imgLimits)lrow.append(h("button",{class:"btn",type:"button",onclick:()=>pick("pickEst",files=>scanEstimate(files,{mode:"add",jobId:j.id}))},"Photo of the estimate"));
+  ls.append(lrow);app.append(ls);
+
+  /* updated estimate */
+  const us=h("div",{class:"sec"},h("h2",null,"Updated estimate"));
+  if(!j.supps.length)us.append(h("p",{class:"muted",style:"margin:0 0 10px"},"Found damage or parts that are not on the estimate? Ask for an updated estimate before you do the extra work, so the hours get paid."));
+  for(const s of j.supps){
+    const lab={needed:"Not asked yet",asked:"Asked "+(s.askedAt?fdate(s.askedAt):""),received:"Received "+(s.gotAt?fdate(s.gotAt):"")}[s.status];
+    const acts=h("div",{class:"row"});
+    if(s.status==="needed"){
+      acts.append(h("button",{class:"btn pri sm",type:"button",onclick:()=>{s.status="asked";s.askedAt=Date.now();touch(j,"Asked for updated estimate: "+s.reason);}},"I asked for it"));
+      const cb=h("button",{class:"btn sm",type:"button"},"Copy the request");
+      cb.addEventListener("click",()=>copyText("Need an updated estimate"+(j.ro?" on RO "+j.ro:"")+" ("+vehName(j)+").\nReason: "+s.reason,cb));acts.append(cb);}
+    if(s.status==="asked")acts.append(h("button",{class:"btn pri sm",type:"button",onclick:()=>{s.status="received";s.gotAt=Date.now();touch(j,"Updated estimate received");gotSuppSheet(j);}},"I got it"));
+    acts.append(h("button",{class:"link small",type:"button",onclick:()=>confirmSheet("Remove this request?","Remove the updated estimate request: "+s.reason,"Remove",()=>{j.supps=j.supps.filter(x=>x.id!==s.id);touch(j);},true)},"Remove"));
+    us.append(h("div",{class:"item"},h("div",{class:"row",style:"align-items:baseline"},h("span",{class:"name grow"},s.reason||"Updated estimate"),
+      h("span",{class:"chip "+(s.status==="needed"?"crit":s.status==="asked"?"warn":"good")},lab)),acts));
+  }
+  us.append(h("button",{class:"btn",type:"button",style:"margin-top:10px",onclick:()=>suppSheet(j)},"Ask for an updated estimate"));
+  app.append(us);
+
+  /* plan + notes */
+  const pl=h("div",{class:"sec"},h("h2",null,"Repair plan"),
+    j.plan?h("div",{class:"note"},j.plan):h("p",{class:"muted",style:"margin:0"},"No repair plan written yet."),
+    h("button",{class:"btn",type:"button",style:"margin-top:10px",onclick:()=>planSheet(j)},j.plan?"Edit plan":"Write the plan"));
+  app.append(pl);
+  const ns=h("div",{class:"sec"},h("h2",null,"Notes"));
+  const ta=h("textarea",{id:"newNote",placeholder:"Write a note about this car","aria-label":"New note"});
+  ns.append(ta,h("button",{class:"btn",type:"button",style:"margin:8px 0 6px",onclick:()=>{const t=ta.value.trim();if(!t){ta.focus();return;}j.notes.unshift({id:uid(),text:t,at:Date.now()});touch(j);}},"Add note"));
+  for(const n of j.notes)ns.append(h("div",{class:"note"},h("time",null,fdt(n.at)),n.text,
+    h("div",null,h("button",{class:"link small",type:"button",onclick:()=>confirmSheet("Delete this note?",n.text.slice(0,140),"Delete note",()=>{j.notes=j.notes.filter(x=>x.id!==n.id);touch(j);},true)},"Delete"))));
+  app.append(ns);
+
+  /* flags + history */
+  const fs=h("div",{class:"sec"},h("h2",null,"Job flags"));
+  fs.append(h("label",{class:"ck"},h("input",{type:"checkbox",id:"fast4",checked:j.fast4,onchange:e=>{j.fast4=e.target.checked;touch(j,j.fast4?"Marked Fast 4":"Fast 4 removed");}}),h("span",null,h("b",null,"Fast 4"),h("br"),h("span",{class:"small muted"},"Fast 4 cars show first in every list."))));
+  const tb=(k,t,cls)=>h("button",{type:"button",class:cls,"aria-pressed":String(j.total===k),onclick:()=>setTotal(j,k)},t);
+  fs.append(h("div",{class:"small muted",style:"margin:12px 0 4px;font-weight:600"},"Total loss status"),
+    h("div",{class:"seg",role:"group","aria-label":"Total loss status"},tb("","Repairing","g"),tb("possible","Possible total","w"),tb("total","Total loss","c")));
+  if(j.total!=="total"){
+    const ms=sel("moveTo",STAGES.map((s,i)=>[i,(i+1)+". "+s.name]),j.stage);
+    fs.append(h("div",{class:"small muted",style:"margin:12px 0 4px;font-weight:600"},"Fix a mistake: move this car to a different step"),
+      h("div",{class:"row",style:"flex-wrap:nowrap"},h("div",{class:"grow"},ms),h("button",{class:"btn",type:"button",onclick:()=>{const n=Number(ms.value);if(n===j.stage)return;j.stage=n;touch(j,"Moved by hand to "+STAGES[n].name);}},"Move")));
+  }
+  app.append(fs);
+  if(j.log.length){
+    const hsn=h("details",{class:"sec"},h("summary",{style:"cursor:pointer;font-weight:600"},"History ("+j.log.length+")"),
+      [...j.log].reverse().map(l=>h("div",{class:"log"},h("time",null,fdt(l.at)),l.t)));
+    app.append(hsn);
+  }
+  app.append(h("button",{class:"btn danger",type:"button",style:"margin-top:16px;width:100%",onclick:()=>confirmSheet("Delete this job?","This removes "+vehName(j)+(j.ro?" (RO "+j.ro+")":"")+" with its parts, hours, claims and notes. It cannot be undone.","Delete job",()=>{S.jobs=S.jobs.filter(x=>x.id!==j.id);S.view.name="list";Store.save("job_"+j.id);render();},true)},"Delete this job"));
+}
+
+/* ---------- claims ---------- */
+function addClaim(j,kind,hrs){hrs=r1(hrs);if(!(hrs>0))return;j.claims.push({id:uid(),kind,hrs,at:Date.now()});touch(j,"Claimed "+fh(hrs)+" h ("+({first:"first part",final:"final part",extra:"added hours",total:"total loss"})[kind]+")");}
+function claimReady(j,quiet){
+  const c=calc(j);const now=Date.now();let did=[];
+  const push=(kind,hrs)=>{hrs=r1(hrs);if(hrs>0){j.claims.push({id:uid(),kind,hrs,at:now});did.push(fh(hrs)+" h");}};
+  if(c.readyTotal)push("total",c.readyTotal);
+  if(c.readyFirst)push("first",c.readyFirst);
+  if(c.readyRest)push(j.claims.some(x=>x.kind==="final")?"extra":"final",c.readyRest);
+  if(did.length&&!quiet)touch(j,"Claimed "+did.join(" + "));
+  else if(did.length)j.log.push({t:"Claimed "+did.join(" + "),at:now});
+}
+function setTotal(j,k){
+  if(j.total===k)return;
+  const go=()=>{j.total=k;touch(j,k==="total"?"Marked total loss":k==="possible"?"Marked possible total":"Back to repairing");};
+  if(k==="total")confirmSheet("Mark as total loss?","Work stops on this car. The "+S.settings.pct+"/"+(100-S.settings.pct)+" split stops too, and you enter the hours you are paid for what you already did.","Mark total loss",go,true);
+  else go();
+}
+
+/* ---------- step change with checks ---------- */
+function advanceSheet(j){
+  const from=j.stage,c=calc(j);
+  const body=[],checks=[],blockers=[];let extra=()=>{};let valid=()=>true;
+  const warn=(t,lv)=>body.push(h("div",{class:"alert "+(lv||"warn")},t));
+  const need=(id,t)=>{const cb=h("input",{type:"checkbox",id});checks.push(cb);body.push(h("label",{class:"ck"},cb,h("span",null,t)));return cb;};
+  const opt=(id,t,on)=>{const cb=h("input",{type:"checkbox",id,checked:on});body.push(h("label",{class:"ck"},cb,h("span",null,t)));return cb;};
+  const askN=j.parts.filter(p=>p.status==="ask").length,ordN=j.parts.filter(p=>p.status==="order").length;
+  const notHere=j.parts.filter(p=>p.status!=="here");
+  const suppNeed=j.supps.some(s=>s.status==="needed"),suppAsked=j.supps.some(s=>s.status==="asked");
+  if(j.total==="possible")warn("This car is a possible total. Make sure it is being repaired before you go on.","crit");
+
+  if(from===0){
+    need("ck0","Everything damaged is off the car, and I looked for hidden damage behind it.");
+    const yes=h("input",{type:"radio",name:"found",id:"foundY"}),no=h("input",{type:"radio",name:"found",id:"foundN"});
+    const why=h("input",{type:"text",id:"foundWhy",placeholder:"What did you find?"});const whyF=h("div",{class:"hide"},field("What is missing from the estimate?",why));
+    body.push(h("div",{style:"font-weight:600"},"Did you find damage or parts that are not on the estimate?"),
+      h("label",{class:"ck"},yes,h("span",null,"Yes. I need an updated estimate.")),h("label",{class:"ck"},no,h("span",null,"No. The estimate covers it.")),whyF);
+    yes.addEventListener("change",()=>{whyF.classList.remove("hide");chk();});no.addEventListener("change",()=>{whyF.classList.add("hide");chk();});
+    why.addEventListener("input",()=>chk());
+    valid=()=>no.checked||(yes.checked&&why.value.trim().length>0);
+    extra=()=>{if(yes.checked){j.supps.push({id:uid(),reason:why.value.trim(),status:"needed",at:Date.now(),askedAt:0,gotAt:0});j.log.push({t:"Updated estimate needed: "+why.value.trim(),at:Date.now()});}};
+  }
+  if(from===1){
+    if(askN)blockers.push("Ask about "+askN+" part"+(askN>1?"s":"")+" first: here, or need to order? Mark each one in Parts.");
+    if(suppNeed)blockers.push("Ask for the updated estimate first, then tap “I asked for it”.");
+    if(!j.labor.length)warn("There are no labor lines on this job. Scan the estimate so your hours are right.");
+    if(ordN)warn(ordN+" part"+(ordN>1?"s":"")+" still need"+(ordN>1?"":"s")+" to be ordered.");
+    if(suppAsked)warn("The updated estimate has been asked for but is not back yet.");
+    const ta=h("textarea",{id:"planTxt",placeholder:"What gets repaired, what gets replaced, and in what order"});ta.value=j.plan;
+    body.push(field("Repair plan",ta));ta.addEventListener("input",()=>chk());
+    valid=()=>ta.value.trim().length>0;extra=()=>{j.plan=ta.value.trim();};
+  }
+  if(from===2){
+    if(suppNeed)blockers.push("Ask for the updated estimate first, then tap “I asked for it”.");
+    if(suppAsked)warn("The updated estimate is not back yet. Extra work may not be on your hours.");
+    if(askN)warn(askN+" part"+(askN>1?"s have":" has")+" not been asked about.");
+    need("ck2","I told the paint shop this car is ready for prep.");
+    const who=h("input",{type:"text",id:"toldWho",placeholder:"Name (optional)"});body.push(field("Who did you tell?",who));
+    const r3=calc({...j,stage:3}).ready;
+    const cl=r3>0?opt("cl1","Claim my first "+S.settings.pct+"% now: "+fh(r3)+" h",true):null;
+    extra=()=>{j.paintTold={at:Date.now(),who:who.value.trim()};j.log.push({t:"Told paint shop: ready for prep"+(who.value.trim()?" ("+who.value.trim()+")":""),at:Date.now()});if(cl&&cl.checked){j.stage=3;claimReady(j,true);}};
+  }
+  if(from===3){body.push(h("p",{style:"margin:0"},"Prep is finished and the car is going in the booth."));}
+  if(from===4){
+    if(notHere.length)warn("Not here yet for reassembly: "+notHere.map(p=>p.name).join(", ")+".");
+    body.push(h("p",{style:"margin:0"},"The car is painted and back with you for reassembly."));
+  }
+  if(from===5){
+    if(suppNeed||suppAsked)warn("An updated estimate is still open. Hours from it are not on this job yet.");
+    if(notHere.length)warn("These parts are not marked here: "+notHere.map(p=>p.name).join(", ")+".","crit");
+    need("ck5a","Every part is back on the car.");
+    need("ck5b","Final check done: gaps, lights, clips, no warning lights, nothing left in the car.");
+    const restNow=calc({...j,stage:6}).ready;
+    const cl=restNow>0?opt("cl2","Claim the rest of my hours now: "+fh(restNow)+" h",true):null;
+    extra=()=>{if(cl&&cl.checked){j.stage=6;claimReady(j,true);}};
+  }
+  if(blockers.length)body.unshift(...blockers.map(b=>h("div",{class:"alert crit"},b)));
+  const go=h("button",{class:"btn pri",type:"button"},"Move to "+STAGES[from+1].name);
+  function chk(){go.disabled=blockers.length>0||!checks.every(x=>x.checked)||!valid();}
+  checks.forEach(x=>x.addEventListener("change",chk));chk();
+  go.addEventListener("click",()=>{if(go.disabled)return;extra();j.stage=from+1;closeSheet();touch(j,STAGES[from].name+" → "+STAGES[from+1].name);window.scrollTo(0,0);});
+  if(blockers.length)body.push(h("p",{class:"small muted",style:"margin:0"},"Fix the red items, then come back to this step."));
+  openSheet(STAGES[from].next+"?",body,[h("button",{class:"btn",type:"button",onclick:closeSheet},"Not yet"),go]);
+}
+
+/* ---------- edit sheets ---------- */
+function vehicleFields(v){
+  const f={ro:h("input",{type:"text",id:"v_ro",value:v.ro||"",autocomplete:"off"}),year:h("input",{type:"text",id:"v_year",inputmode:"numeric",value:v.year||"",autocomplete:"off"}),
+    make:h("input",{type:"text",id:"v_make",value:v.make||"",autocomplete:"off"}),model:h("input",{type:"text",id:"v_model",value:v.model||"",autocomplete:"off"}),
+    color:h("input",{type:"text",id:"v_color",value:v.color||"",autocomplete:"off"}),insurer:h("input",{type:"text",id:"v_ins",value:v.insurer||"",autocomplete:"off"}),
+    vin:h("input",{type:"text",id:"v_vin",value:v.vin||"",autocomplete:"off"})};
+  const node=h("div",{class:"stack"},field("RO number",f.ro),
+    h("div",{class:"row",style:"flex-wrap:nowrap;align-items:flex-end"},h("div",{style:"width:92px;flex:none"},field("Year",f.year)),h("div",{class:"grow"},field("Make",f.make)),h("div",{class:"grow"},field("Model",f.model))),
+    h("div",{class:"row",style:"flex-wrap:nowrap;align-items:flex-end"},h("div",{class:"grow"},field("Color",f.color)),h("div",{class:"grow"},field("Insurance",f.insurer))),field("VIN",f.vin));
+  const read=()=>{const o={};for(const k in f)o[k]=f[k].value.trim();return o;};
+  return {node,read,f};
+}
+function newJob(v){return cleanJob({...v,stage:0,created:Date.now(),log:[{t:"Job added",at:Date.now()}]},uid());}
+function addVehicleSheet(){
+  const vf=vehicleFields({});const fast=h("input",{type:"checkbox",id:"n_fast"});
+  const body=[];
+  if(imgLimits)body.push(h("button",{class:"btn pri big",type:"button",onclick:()=>pick("pickEst",files=>scanEstimate(files,{mode:"new"}))},"Take a photo of the estimate"),
+    h("p",{class:"small muted",style:"margin:0"},"Photograph each page flat, in good light, with all the columns in the picture. You check every line before it is saved."),
+    h("div",{class:"grp",style:"margin:6px 0 0"},"Or type it in"));
+  else body.push(h("div",{class:"alert info"},sample===null&&S.sampleChecked?"Reading estimates from a photo is not available in this view. Type the car in, then add lines by hand.":"Type the car in. You can add parts and labor on the next screen."));
+  body.push(vf.node,h("label",{class:"ck"},fast,h("span",null,"This is a Fast 4 job")));
+  openSheet("Add a vehicle",body,[h("button",{class:"btn",type:"button",onclick:closeSheet},"Cancel"),
+    h("button",{class:"btn pri",type:"button",onclick:()=>{const v=vf.read();if(!v.ro&&!v.make&&!v.model){vf.f.ro.focus();return;}
+      const j=newJob({...v,fast4:fast.checked});S.jobs.push(j);S.view={...S.view,name:"job",id:j.id};closeSheet();touch(j);window.scrollTo(0,0);}},"Add car")]);
+}
+function vehicleSheet(j){
+  const vf=vehicleFields(j);
+  const body=[vf.node];
+  if(j.thumb)body.push(h("button",{class:"link",type:"button",onclick:()=>{j.thumb="";closeSheet();touch(j);}},"Remove the car photo"));
+  openSheet("Edit car",body,[h("button",{class:"btn",type:"button",onclick:closeSheet},"Cancel"),
+    h("button",{class:"btn pri",type:"button",onclick:()=>{Object.assign(j,vf.read());closeSheet();touch(j);}},"Save")]);
+}
+function partSheet(j,p){
+  const isNew=!p;p=p||{id:uid(),name:"",partNo:"",qty:1,status:"ask",eta:"",src:"manual"};
+  const name=h("input",{type:"text",id:"p_name",value:p.name,autocomplete:"off"}),no=h("input",{type:"text",id:"p_no",value:p.partNo,autocomplete:"off"}),
+    qty=h("input",{type:"number",id:"p_qty",inputmode:"numeric",min:"1",step:"1",value:p.qty}),eta=h("input",{type:"text",id:"p_eta",value:p.eta,placeholder:"e.g. Thursday",autocomplete:"off"});
+  const st=sel("p_st",[["ask","Need to ask: here or order?"],["here","Here"],["order","Need to order"],["ordered","Ordered, waiting on it"]],p.status);
+  const foot=[h("button",{class:"btn",type:"button",onclick:closeSheet},"Cancel"),
+    h("button",{class:"btn pri",type:"button",onclick:()=>{const n=name.value.trim();if(!n){name.focus();return;}
+      Object.assign(p,{name:n,partNo:no.value.trim(),qty:Math.max(1,Math.round(num(qty.value))||1),status:st.value,eta:eta.value.trim()});
+      if(isNew)j.parts.push(p);closeSheet();touch(j,isNew?"Part added: "+n:null);}},isNew?"Add part":"Save")];
+  const body=[field("Part",name),h("div",{class:"row",style:"flex-wrap:nowrap;align-items:flex-end"},h("div",{class:"grow"},field("Part number",no)),h("div",{style:"width:84px;flex:none"},field("Qty",qty))),
+    field("Is it here?",st),field("Due date, if ordered",eta)];
+  if(!isNew)body.push(h("button",{class:"btn danger",type:"button",onclick:()=>{j.parts=j.parts.filter(x=>x.id!==p.id);closeSheet();touch(j,"Part removed: "+p.name);}},"Remove this part"));
+  openSheet(isNew?"Add a part":"Edit part",body,foot);if(isNew)name.focus();
+}
+function laborSheet(j,l){
+  const isNew=!l;l=l||{id:uid(),desc:"",hrs:0,type:"body",src:"manual"};
+  const d=h("input",{type:"text",id:"l_desc",value:l.desc,autocomplete:"off"}),hr=h("input",{type:"number",id:"l_hrs",inputmode:"decimal",step:"0.1",min:"0",value:l.hrs||""});
+  const ty=sel("l_type",TYPES,l.type);
+  const body=[field("What is the work?",d),h("div",{class:"row",style:"flex-wrap:nowrap;align-items:flex-end"},h("div",{style:"width:110px;flex:none"},field("Hours",hr)),h("div",{class:"grow"},field("Labor type",ty))),
+    h("p",{class:"small muted",style:"margin:0"},"Types counted as your hours: "+S.settings.mine.map(t=>TYPE_NAME[t]).join(", ")+". Change this in Settings.")];
+  if(!isNew)body.push(h("button",{class:"btn danger",type:"button",onclick:()=>{j.labor=j.labor.filter(x=>x.id!==l.id);closeSheet();touch(j,"Labor removed: "+l.desc+" ("+fh(l.hrs)+" h)");}},"Remove this line"));
+  openSheet(isNew?"Add labor":"Edit labor",body,[h("button",{class:"btn",type:"button",onclick:closeSheet},"Cancel"),
+    h("button",{class:"btn pri",type:"button",onclick:()=>{const t=d.value.trim();if(!t){d.focus();return;}const old=l.hrs;
+      Object.assign(l,{desc:t,hrs:r1(num(hr.value)),type:ty.value});if(isNew)j.labor.push(l);closeSheet();
+      touch(j,isNew?"Labor added: "+t+" ("+fh(l.hrs)+" h)":old!==l.hrs?"Hours changed on "+t+": "+fh(old)+" → "+fh(l.hrs):null);}},isNew?"Add labor":"Save")]);
+  if(isNew)d.focus();
+}
+function planSheet(j){
+  const ta=h("textarea",{id:"planEdit",style:"min-height:180px"});ta.value=j.plan;
+  openSheet("Repair plan",[ta],[h("button",{class:"btn",type:"button",onclick:closeSheet},"Cancel"),
+    h("button",{class:"btn pri",type:"button",onclick:()=>{j.plan=ta.value.trim();closeSheet();touch(j,"Repair plan updated");}},"Save plan")]);ta.focus();
+}
+function suppSheet(j){
+  const why=h("textarea",{id:"suppWhy",placeholder:"What is missing from the estimate? Damage found, extra parts, extra time"});
+  openSheet("Updated estimate",[field("Why do you need it?",why)],[h("button",{class:"btn",type:"button",onclick:closeSheet},"Cancel"),
+    h("button",{class:"btn pri",type:"button",onclick:()=>{const t=why.value.trim();if(!t){why.focus();return;}
+      j.supps.push({id:uid(),reason:t,status:"needed",at:Date.now(),askedAt:0,gotAt:0});closeSheet();touch(j,"Updated estimate needed: "+t);}},"Add to this job")]);why.focus();
+}
+function gotSuppSheet(j){
+  const body=[h("p",{style:"margin:0"},"Add the new lines so your hours and parts match the updated estimate. Lines already on the job are left out, and changed hours replace the old ones.")];
+  if(imgLimits)body.push(h("button",{class:"btn pri big",type:"button",onclick:()=>pick("pickEst",files=>scanEstimate(files,{mode:"supp",jobId:j.id}))},"Take a photo of the updated estimate"));
+  body.push(h("button",{class:"btn big",type:"button",onclick:closeSheet},"I'll add the lines by hand"));
+  openSheet("Add the new lines",body);
+}
+function settingsSheet(){
+  const st=S.settings;
+  const pct=h("input",{type:"number",id:"s_pct",inputmode:"numeric",min:"1",max:"99",step:"1",value:st.pct});
+  const boxes=TYPES.map(([k,t])=>[k,h("input",{type:"checkbox",id:"s_t_"+k,checked:st.mine.includes(k)}),t]);
+  const wk=sel("s_wk",DAYS.map((d,i)=>[i,d]),st.weekStart);
+  const body=[field("First part of the split, in percent",pct),h("p",{class:"small muted",style:"margin:-6px 0 0"},"75 means you claim 75% when the car goes to paint and the other 25% when reassembly is done."),
+    h("div",{style:"font-weight:600"},"Labor that counts as my hours"),boxes.map(([k,cb,t])=>h("label",{class:"ck"},cb,h("span",null,t))),
+    field("My pay week starts on",wk)];
+  const backup=h("button",{class:"btn",type:"button"},"Copy a backup of all jobs");
+  backup.addEventListener("click",()=>copyText(JSON.stringify({settings:S.settings,jobs:S.jobs.map(j=>({...j,thumb:""}))}),backup));
+  body.push(backup);
+  openSheet("Settings",body,[h("button",{class:"btn",type:"button",onclick:closeSheet},"Cancel"),
+    h("button",{class:"btn pri",type:"button",onclick:()=>{const p=Math.round(num(pct.value));if(!(p>=1&&p<=99)){pct.focus();return;}
+      st.pct=p;st.mine=boxes.filter(b=>b[1].checked).map(b=>b[0]);st.weekStart=Number(wk.value);closeSheet();Store.save("settings");render();}},"Save")]);
+}
+function addExample(){
+  const j=newJob({ro:"EXAMPLE",year:"2021",make:"Toyota",model:"Camry",color:"Silver",insurer:"Example job. Delete it any time.",
+    parts:[{name:"Front bumper cover",partNo:"52119-06E90",status:"ask"},{name:"RT headlamp assy",status:"ask"},{name:"Bumper absorber",status:"here"}],
+    labor:[{desc:"Repl Front bumper cover",hrs:1.8,type:"body"},{desc:"Rpr RT fender",hrs:3.5,type:"body"},{desc:"R&I RT headlamp assy",hrs:0.4,type:"body"},{desc:"Refinish Front bumper cover",hrs:2.6,type:"refinish"},{desc:"Refinish RT fender",hrs:2.2,type:"refinish"}]});
+  S.jobs.push(j);touch(j);
+}
+
+/* ---------- photos and Claude ---------- */
+let pickCb=null;
+function pick(id,cb){const inp=$(id);pickCb=cb;inp.value="";inp.click();}
+for(const id of ["pickEst","pickCar"])$(id).addEventListener("change",e=>{const files=[...e.target.files];const cb=pickCb;pickCb=null;if(files.length&&cb)cb(files);});
+async function loadBitmap(file){
+  try{if(window.createImageBitmap)return await createImageBitmap(file);}catch(e){}
+  return await new Promise((res,rej)=>{const url=URL.createObjectURL(file);const im=new Image();im.onload=()=>{URL.revokeObjectURL(url);res(im);};im.onerror=()=>{URL.revokeObjectURL(url);rej(new Error("decode"));};im.src=url;});
+}
+function crop(bmp,y0,y1,maxSide,q){
+  const w=bmp.width,hh=Math.round(bmp.height*(y1-y0)),sy=Math.round(bmp.height*y0);
+  const k=Math.min(1,maxSide/Math.max(w,hh));const cv=document.createElement("canvas");cv.width=Math.max(1,Math.round(w*k));cv.height=Math.max(1,Math.round(hh*k));
+  cv.getContext("2d").drawImage(bmp,0,sy,w,hh,0,0,cv.width,cv.height);
+  return cv;
+}
+const toBlob=(cv,q)=>new Promise((res,rej)=>cv.toBlob(b=>b?res(b):rej(new Error("blob")),"image/jpeg",q));
+async function prepImages(files,splitPages){
+  const max=imgLimits.maxCount||1;
+  if(files.length>max)throw {code:"too_many",max};
+  const split=splitPages&&files.length*2<=max;const out=[];let didSplit=false;
+  for(const f of files){const bmp=await loadBitmap(f);
+    if(split&&bmp.height>bmp.width*1.15&&bmp.width*bmp.height>1400000){didSplit=true;out.push(await toBlob(crop(bmp,0,0.56,2000),0.9),await toBlob(crop(bmp,0.44,1,2000),0.9));}
+    else out.push(await toBlob(crop(bmp,0,1,2000),0.9));
+    if(bmp.close)bmp.close();}
+  return {blobs:out,didSplit};
+}
+async function makeThumb(file){try{const bmp=await loadBitmap(file);const cv=crop(bmp,0,1,220);const d=cv.toDataURL("image/jpeg",0.6);if(bmp.close)bmp.close();return d.length<60000?d:"";}catch(e){return "";}}
+function aiError(e){
+  const m={too_many:"That is too many photos at once. Send "+(e&&e.max||"fewer")+" or fewer.",not_granted:"Claude was not allowed to read the photo, so nothing was added. You can add lines by hand.",
+    sampling_disabled:"Reading photos is not available on this account. Add lines by hand.",images_unavailable:"This view cannot send photos. Add lines by hand.",
+    image_rejected:"That photo could not be used. Take it again, or pick a JPEG or PNG.",rate_limited:"Claude is busy or your usage limit is reached. Wait a bit and try again.",
+    session_expired:"You are signed out. Sign in to Claude again, then retry.",refused:"Claude would not read that photo. Try a clearer photo of the estimate only.",
+    invalid_json:"The reading came back garbled, so nothing was added. Try again, or take a sharper photo.",empty_completion:"Nothing came back. Try a clearer photo.",cancelled:"Stopped. Nothing was added."};
+  return m[e&&e.code]||(e&&e.message==="decode"?"That photo could not be opened. Take it again.":"Something went wrong reading the photo. Nothing was added. Try again.");
+}
+function busySheet(title,text,ctl){
+  openSheet(title,[h("div",{class:"row",style:"flex-wrap:nowrap"},h("span",{class:"spin"}),h("span",null,text)),
+    h("p",{class:"small muted",style:"margin:0"},"This can take up to a minute. Nothing is saved until you check it.")],
+    [h("button",{class:"btn",type:"button",onclick:()=>{ctl.abort();}},"Stop")],{noClose:true});
+}
+function failSheet(title,e,retry){
+  openSheet(title,[h("div",{class:"alert crit"},aiError(e))],[h("button",{class:"btn",type:"button",onclick:closeSheet},"Close"),
+    (e&&["not_granted","sampling_disabled","images_unavailable","too_many"].includes(e.code))?null:h("button",{class:"btn pri",type:"button",onclick:retry},"Try again")]);
+}
+
+const EST_PROMPT=`You are reading photos of a collision repair estimate (CCC, Mitchell or Audatex style) for a body technician who is paid by the labor hours on it. Read every repair line exactly as printed. Never guess or invent a number. If any digit or word on a line is unclear, cut off or blurred, give your best reading and set "unsure": true on that line.
+__SPLIT__
+Reply with only one JSON object in exactly this shape:
+{"vehicle":{"year":"","make":"","model":"","color":"","vin":""},"ro":"","insurer":"",
+"lines":[{"n":1,"op":"Repl","desc":"Front bumper cover","partNumber":"","qty":1,"isPart":true,"laborHours":1.8,"laborType":"body","paintHours":2.6,"unsure":false}],
+"printedTotals":{"body":null,"refinish":null,"mechanical":null,"frame":null,"structural":null},
+"problems":""}
+Rules:
+- One entry per estimate line, in printed order. n is the printed line number, or null if none.
+- op is the operation as printed (Repl, R&I, Rpr, Refn, Blnd, O/H, Subl, Algn, Add and so on). desc is the description without the op.
+- isPart is true only when the line is a part to be supplied: a replaced part with a part number or a price. R&I, repair, refinish, blend, sublet and labor-only lines are false.
+- laborHours is the number in the labor column for that line. "Incl." or blank is 0.
+- laborType is "body" unless the labor is marked mechanical (m or M), frame (f or F) or structural (s or S). Use "other" for glass, diagnostic, electrical or anything else.
+- paintHours is the number in the paint or refinish column for that line, else 0.
+- Do not output section headings, prices, taxes, rates or totals as lines.
+- printedTotals are the labor hour totals printed in the estimate's summary, only if they are visible in these photos. Use null for any total you cannot see.
+- problems: one short plain sentence if any part of a page is cut off, blurry or unreadable, else "".`;
+
+async function scanEstimate(files,ctx){
+  const ctl=new AbortController();busySheet("Reading the estimate","Reading "+files.length+" photo"+(files.length>1?"s":"")+"…",ctl);
+  try{
+    const {blobs,didSplit}=await prepImages(files,true);
+    if(ctl.signal.aborted)throw {code:"cancelled"};
+    const prompt=EST_PROMPT.replace("__SPLIT__",didSplit?"Tall pages were cut into a top image and a bottom image that overlap. A line that shows in both images must be listed once only.":"");
+    const data=await sample.json(prompt,{images:blobs,modelTier:"complex",signal:ctl.signal,cache:false});
+    if(!data||typeof data!=="object"||!Array.isArray(data.lines))throw {code:"invalid_json"};
+    reviewSheet(data,ctx);
+  }catch(e){if(e&&e.code==="cancelled"){closeSheet();return;}failSheet("Could not read it",e,()=>scanEstimate(files,ctx));}
+}
+function lineDescs(L){
+  const op=str(L.op),d=str(L.desc);const full=(op+" "+d).trim();
+  return {labor:full,paint:/^(refn|refin|blnd|blend|clear|paint)/i.test(op)?full:("Refinish "+d).trim(),part:d||full};
+}
+function findLabor(j,desc,refinish){const k=norm(desc);return j.labor.find(l=>norm(l.desc)===k&&(l.type==="refinish")===refinish);}
+function reviewSheet(data,ctx){
+  const j=ctx.jobId?job(ctx.jobId):null;
+  const lines=data.lines.slice(0,200).map(L=>{
+    const t=norm(L&&L.laborType);const type=t.includes("mech")?"mechanical":t.includes("frame")?"frame":t.includes("struct")?"structural":t.includes("refin")||t.includes("paint")?"refinish":t.includes("other")?"other":"body";
+    const o={n:L&&L.n,op:str(L&&L.op),desc:str(L&&L.desc),partNo:str(L&&L.partNumber),qty:Math.max(1,Math.round(num(L&&L.qty))||1),isPart:!!(L&&L.isPart),hrs:r1(num(L&&L.laborHours)),type,paint:r1(num(L&&L.paintHours)),unsure:!!(L&&L.unsure)};
+    if(o.type==="refinish"){o.paint=r1(o.paint+o.hrs);o.hrs=0;o.type="body";}
+    return o;
+  }).filter(L=>L.desc||L.op);
+  const body=[];
+  const v=data.vehicle||{};
+  let vf=null,fast=null;
+  if(ctx.mode==="new"){vf=vehicleFields({ro:str(data.ro),year:str(v.year),make:str(v.make),model:str(v.model),color:str(v.color),vin:str(v.vin),insurer:str(data.insurer)});
+    fast=h("input",{type:"checkbox",id:"r_fast"});
+    body.push(h("div",{class:"alert info"},"Check this against the paper estimate. Fix anything that is wrong, then save."),vf.node,h("label",{class:"ck"},fast,h("span",null,"This is a Fast 4 job")));}
+  else body.push(h("div",{class:"alert info"},"Check each line against the paper. Lines already on this job are switched off so nothing is counted twice."));
+  if(str(data.problems))body.push(h("div",{class:"alert warn"},"Photo problem: "+str(data.problems)));
+  if(!lines.length)body.push(h("div",{class:"alert crit"},"No repair lines could be read from the photo. Take it again closer and flatter, or add the lines by hand."));
+  const checkBox=h("div",{class:"stack",style:"gap:6px"});body.push(checkBox);
+  const rows=lines.map((L,i)=>{
+    const dd=lineDescs(L);let state="new",oldL=null,oldP=null;
+    if(j){
+      oldL=L.hrs>0?findLabor(j,dd.labor,false):null;oldP=L.paint>0?findLabor(j,dd.paint,true):null;
+      const partThere=L.isPart&&j.parts.some(p=>norm(p.name)===norm(dd.part));
+      const tests=[];if(L.hrs>0)tests.push(!!oldL&&oldL.hrs===L.hrs);if(L.paint>0)tests.push(!!oldP&&oldP.hrs===L.paint);if(L.isPart)tests.push(partThere);
+      if(tests.length&&tests.every(Boolean))state="same";
+      else if((oldL&&oldL.hrs!==L.hrs)||(oldP&&oldP.hrs!==L.paint))state="changed";
+      L.partThere=partThere;
+    }
+    const inc=h("input",{type:"checkbox",id:"r_inc"+i,checked:state!=="same"});
+    const desc=h("input",{type:"text",id:"r_d"+i,value:(L.op+" "+L.desc).trim(),"aria-label":"Line "+(i+1)+" description"});
+    const hrs=h("input",{type:"number",id:"r_h"+i,inputmode:"decimal",step:"0.1",min:"0",value:L.hrs||""});
+    const type=sel("r_t"+i,TYPES.filter(t=>t[0]!=="refinish"),L.type==="refinish"?"body":L.type);
+    const paint=h("input",{type:"number",id:"r_p"+i,inputmode:"decimal",step:"0.1",min:"0",value:L.paint||""});
+    const part=h("input",{type:"checkbox",id:"r_part"+i,checked:L.isPart});
+    const el=h("div",{class:"rline"+(L.unsure?" unsure":"")+(state==="same"?" offl":"")},
+      h("div",{class:"row",style:"flex-wrap:nowrap"},
+        h("label",{class:"row",style:"flex:none;gap:6px;font-weight:600"},inc,h("span",{class:"small"},L.n!=null&&L.n!==""?"Line "+L.n:"Add")),h("div",{class:"grow"},desc)),
+      L.unsure?h("div",{class:"small",style:"color:var(--warn);font-weight:600"},"Hard to read. Check this line against the paper."):null,
+      state==="same"?h("div",{class:"small muted"},"Already on this job."):null,
+      state==="changed"?h("div",{class:"small",style:"font-weight:600"},"Hours changed. On the job now: "+[oldL?fh(oldL.hrs)+" h labor":"",oldP?fh(oldP.hrs)+" h paint":""].filter(Boolean).join(", ")+". Saving replaces them."):null,
+      h("div",{class:"rgrid"},field("Labor hrs",hrs),field("Type",type),field("Paint hrs",paint)),
+      h("label",{class:"row small",style:"gap:8px"},part,"This is a part to get"+(L.partNo?" · # "+L.partNo:"")));
+    inc.addEventListener("change",()=>el.classList.toggle("offl",!inc.checked));
+    body.push(el);
+    return {L,inc,desc,hrs,type,paint,part,oldL,oldP};
+  });
+  const pt=data.printedTotals||{};
+  function drawCheck(){
+    checkBox.textContent="";
+    const sums={body:0,refinish:0,mechanical:0,frame:0,structural:0,other:0};
+    for(const r of rows){sums[r.type.value]+=num(r.hrs.value);sums.refinish+=num(r.paint.value);}
+    let any=false,bad=false;
+    for(const k of ["body","refinish","mechanical","frame","structural"]){
+      if(pt[k]==null||pt[k]==="")continue;const want=r1(num(pt[k])),got=r1(sums[k]);any=true;const ok=Math.abs(want-got)<0.05;if(!ok)bad=true;
+      checkBox.append(h("div",{class:"alert "+(ok?"good":"crit")},TYPE_NAME[k]+": lines add up to "+fh(got)+" h. The estimate's printed total is "+fh(want)+" h."+(ok?" They match.":" Off by "+fh(Math.abs(want-got))+" h. Find the line that is wrong or missing.")));
+    }
+    if(!any&&rows.length)checkBox.append(h("div",{class:"alert warn"},"The estimate's printed hour totals were not in the photo, so the reading could not be double-checked. Lines add up to "+fh(sums.body+sums.frame+sums.structural+sums.mechanical+sums.other)+" h labor and "+fh(sums.refinish)+" h paint. Compare with the totals on the paper."));
+    return bad;
+  }
+  drawCheck();
+  const save=h("button",{class:"btn pri",type:"button"},ctx.mode==="new"?"Save this car":"Add to this job");
+  const bodyEl=openSheet(ctx.mode==="new"?"Check the estimate":ctx.mode==="supp"?"Check the updated estimate":"Check the lines",body,
+    [h("button",{class:"btn",type:"button",onclick:closeSheet},"Cancel"),save]);
+  bodyEl.addEventListener("input",drawCheck);bodyEl.addEventListener("change",drawCheck);
+  save.addEventListener("click",()=>{
+    let t=j;const src=ctx.mode==="supp"?"supp":"estimate";
+    if(ctx.mode==="new"){const vv=vf.read();t=newJob({...vv,fast4:fast.checked});S.jobs.push(t);}
+    let addL=0,addP=0,chg=0;const before=new Set(t.labor.map(l=>l.id)),used=new Set(),partsBefore=t.parts.map(p=>norm(p.name));
+    const match=(d,ref)=>{const k=norm(d);const ex=t.labor.find(l=>before.has(l.id)&&!used.has(l.id)&&norm(l.desc)===k&&(l.type==="refinish")===ref);if(ex)used.add(ex.id);return ex;};
+    for(const r of rows){if(!r.inc.checked)continue;
+      const full=r.desc.value.trim();if(!full)continue;
+      const hrs=r1(num(r.hrs.value)),paint=r1(num(r.paint.value));
+      const isPaintOp=/^(refn|refin|blnd|blend|clear|paint)/i.test(full);const pDesc=isPaintOp?full:"Refinish "+full.replace(/^(repl|rpr|r&i|r & i|o\/h|add|subl|algn)\s+/i,"");
+      if(hrs>0){const ex=match(full,false);
+        if(ex){if(ex.hrs!==hrs||ex.type!==r.type.value){ex.hrs=hrs;ex.type=r.type.value;chg++;}}else{t.labor.push({id:uid(),desc:full,hrs,type:r.type.value,src});addL++;}}
+      if(paint>0){const ex=match(pDesc,true);
+        if(ex){if(ex.hrs!==paint){ex.hrs=paint;chg++;}}else{t.labor.push({id:uid(),desc:pDesc,hrs:paint,type:"refinish",src});addL++;}}
+      if(r.part.checked){const pname=str(r.L.desc)&&full===(r.L.op+" "+r.L.desc).trim()?r.L.desc:full.replace(/^(repl|add)\s+/i,"");
+        if(!partsBefore.includes(norm(pname))){t.parts.push({id:uid(),name:pname,partNo:r.L.partNo,qty:r.L.qty,status:"ask",eta:"",src});addP++;}}
+    }
+    closeSheet();
+    if(ctx.mode==="new"){S.view={...S.view,name:"job",id:t.id};window.scrollTo(0,0);}
+    touch(t,(ctx.mode==="supp"?"Updated estimate scanned: ":"Estimate scanned: ")+addL+" labor lines and "+addP+" parts added"+(chg?", "+chg+" changed":""));
+  });
+}
+
+async function scanCar(files,j){
+  const ctl=new AbortController();busySheet("Looking at the car","Looking for damaged parts…",ctl);
+  try{
+    const {blobs}=await prepImages(files,false);
+    if(ctl.signal.aborted)throw {code:"cancelled"};
+    const veh=vehName(j)==="Vehicle"?"":" ("+vehName(j)+")";
+    const prompt="These are photos of a collision-damaged vehicle"+veh+" in a body shop. List the exterior parts that are visibly damaged in the photos and would likely need to be replaced or repaired. Only list what you can actually see is damaged. Do not guess at hidden damage, and do not list undamaged parts. Name each part the way a collision estimate would, with the side (LT or RT) and position (front or rear) when you can tell.\nReply with only JSON in this shape: {\"parts\":[{\"name\":\"RT front fender\",\"action\":\"replace\",\"confidence\":\"high\",\"why\":\"short reason from the photo\"}],\"note\":\"\"}\naction is \"replace\" or \"repair\". confidence is \"high\", \"medium\" or \"low\". At most 15 parts. note: one short sentence if the photos are too dark, far or blurry to judge, else \"\".";
+    const data=await sample.json(prompt,{images:blobs,signal:ctl.signal,cache:false});
+    const list=(data&&Array.isArray(data.parts)?data.parts:[]).map(p=>({name:str(p&&p.name),action:norm(p&&p.action)==="repair"?"repair":"replace",conf:["high","medium","low"].includes(norm(p&&p.confidence))?norm(p.confidence):"low",why:str(p&&p.why)})).filter(p=>p.name).slice(0,15);
+    const thumb=j.thumb?"":await makeThumb(files[0]);
+    const body=[h("div",{class:"alert warn"},"These are guesses from a photo. A photo cannot see hidden damage. Tick only the parts you agree with.")];
+    if(str(data&&data.note))body.push(h("div",{class:"alert info"},str(data.note)));
+    if(!list.length)body.push(h("p",{style:"margin:0"},"No damaged parts could be picked out in that photo. Try a closer photo in better light, or add parts by hand."));
+    const rows=list.map((p,i)=>{const dup=j.parts.some(x=>norm(x.name)===norm(p.name));
+      const cb=h("input",{type:"checkbox",id:"c_"+i,checked:!dup&&p.conf==="high"&&p.action==="replace",disabled:dup});
+      body.push(h("label",{class:"ck"},cb,h("span",null,h("b",null,p.name),h("br"),h("span",{class:"small muted"},dup?"Already on this job":(p.action==="repair"?"Looks repairable":"Likely replace")+" · "+p.conf+" confidence"+(p.why?" · "+p.why:"")))));
+      return {p,cb};});
+    openSheet("Parts from the photo",body,[h("button",{class:"btn",type:"button",onclick:()=>{closeSheet();if(thumb){j.thumb=thumb;touch(j);}}},list.length?"Add none":"Close"),
+      list.length?h("button",{class:"btn pri",type:"button",onclick:()=>{let n=0;for(const r of rows)if(r.cb.checked){j.parts.push({id:uid(),name:r.p.name,partNo:"",qty:1,status:"ask",eta:"",src:"photo"});n++;}
+        if(thumb)j.thumb=thumb;closeSheet();touch(j,n?n+" part"+(n>1?"s":"")+" added from a photo of the car":null);}},"Add ticked parts"):null]);
+  }catch(e){if(e&&e.code==="cancelled"){closeSheet();return;}failSheet("Could not read the photo",e,()=>scanCar(files,j));}
+}
+
+/* ---------- start ---------- */
+$("setBtn").addEventListener("click",settingsSheet);
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="visible"&&Store.mode==="cloud"&&S.load==="ready"&&!Store.pending()&&!Store.failed()&&!$("sheetHost").firstChild&&Date.now()-(Store.loadedAt||0)>60000){
+    const y=window.scrollY;Store.loadCloud().then(()=>{render();window.scrollTo(0,y);});}
+});
+async function initSample(){
+  try{if(window.claude&&window.claude.use){sample=await window.claude.use("sample");
+    if(sample){const l=await sample.limits().catch(()=>null);imgLimits=(l&&l.images)||null;}}}catch(e){}
+  S.sampleChecked=true;if(!$("sheetHost").firstChild)render();
+}
+render();
+Store.init();
+initSample();
+</script>
+</body>
+</html>
