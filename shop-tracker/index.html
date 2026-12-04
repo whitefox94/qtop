@@ -138,7 +138,8 @@ label.ck input{width:22px;height:22px;flex:none;margin-top:1px;accent-color:var(
 .note{padding:8px 0;border-top:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}
 .note:first-of-type{border-top:0}
 .note time,.log time{display:block;font-size:12.5px;color:var(--muted)}
-.log{font-size:14px;padding:4px 0}
+.log{font-size:14px;padding:4px 0 4px 12px;border-left:3px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}
+.hday{font-family:var(--display);font-weight:600;font-size:16px;text-transform:uppercase;letter-spacing:.05em;margin:10px 0 4px}
 .empty{text-align:center;padding:36px 12px}
 .empty h2{font-size:30px;margin-bottom:8px}
 .fab{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 35%);z-index:4}
@@ -342,11 +343,12 @@ function cleanJob(d,id){
       at:num(s.at),askedAt:num(s.askedAt),gotAt:num(s.gotAt)})),
     claims:(Array.isArray(d.claims)?d.claims:[]).map(c=>({id:str(c.id)||uid(),kind:str(c.kind)||"extra",hrs:r1(c.hrs),at:num(c.at)})),
     notes:(Array.isArray(d.notes)?d.notes:[]).map(n=>({id:str(n.id)||uid(),text:str(n.text),at:num(n.at)})),
-    log:(Array.isArray(d.log)?d.log:[]).map(l=>({t:str(l.t),at:num(l.at)})).slice(-80),
+    log:(Array.isArray(d.log)?d.log:[]).map(l=>({t:str(l.t),at:num(l.at)})).slice(-300),
+    steps:(Array.isArray(d.steps)?d.steps:[]).map(x=>({s:Math.min(6,Math.max(0,Math.round(num(x.s)))),at:num(x.at)})).filter(x=>x.at>0).slice(-60),
     thumb:typeof d.thumb==="string"&&d.thumb.indexOf("data:image/jpeg;base64,")===0?d.thumb:"",
     created:num(d.created)||Date.now()};
 }
-function touch(j,logText){if(logText){j.log.push({t:logText,at:Date.now()});if(j.log.length>80)j.log=j.log.slice(-80);}Store.save("job_"+j.id);render();}
+function touch(j,logText){if(logText){j.log.push({t:logText,at:Date.now()});if(j.log.length>300)j.log=j.log.slice(-300);}Store.save("job_"+j.id);render();}
 function showSave(){
   const el=$("saveState");el.onclick=null;el.className="save";
   if(S.load!=="ready"){el.textContent="";return;}
@@ -447,7 +449,7 @@ function rail(j){
 function card(j){
   const a=attn(j),c=calc(j);
   const lv=a.some(x=>x.lv==="crit")?" crit":a.some(x=>x.lv==="warn")?" attn":isClosed(j)?" done":"";
-  return h("button",{class:"card"+lv,type:"button",onclick:()=>{S.view={...S.view,name:"job",id:j.id};render();window.scrollTo(0,0);}},
+  return h("button",{class:"card"+lv,type:"button",onclick:()=>{S.view={...S.view,name:"job",id:j.id,allHist:false};render();window.scrollTo(0,0);}},
     j.thumb?h("img",{class:"thumb",src:j.thumb,alt:""}):null,
     h("div",{class:"grow"},
       h("h3",null,vehName(j)),
@@ -526,7 +528,7 @@ function renderJob(app,j){
   if(!j.parts.length)ps.append(h("p",{class:"muted",style:"margin:0 0 10px"},"No parts on this job yet."));
   const order={ask:0,order:1,ordered:2,here:3};
   for(const p of [...j.parts].sort((x,y)=>order[x.status]-order[y.status])){
-    const sb=(k,t,cls)=>h("button",{type:"button",class:cls,"aria-pressed":String(p.status===k),onclick:()=>{p.status=k;touch(j);}},t);
+    const sb=(k,t,cls)=>h("button",{type:"button",class:cls,"aria-pressed":String(p.status===k),onclick:()=>{if(p.status===k)return;p.status=k;touch(j,(p.name||"Part")+": "+t.toLowerCase());}},t);
     ps.append(h("div",{class:"item"+(p.status==="ask"?" ask":"")},
       h("div",{class:"row",style:"flex-wrap:nowrap;align-items:baseline"},
         h("button",{class:"namebtn grow",type:"button",onclick:()=>partSheet(j,p)},(p.qty>1?p.qty+" × ":"")+(p.name||"Part")),
@@ -593,15 +595,53 @@ function renderJob(app,j){
   if(j.total!=="total"){
     const ms=sel("moveTo",STAGES.map((s,i)=>[i,(i+1)+". "+s.name]),j.stage);
     fs.append(h("div",{class:"small muted",style:"margin:12px 0 4px;font-weight:600"},"Fix a mistake: move this car to a different step"),
-      h("div",{class:"row",style:"flex-wrap:nowrap"},h("div",{class:"grow"},ms),h("button",{class:"btn",type:"button",onclick:()=>{const n=Number(ms.value);if(n===j.stage)return;j.stage=n;touch(j,"Moved by hand to "+STAGES[n].name);}},"Move")));
+      h("div",{class:"row",style:"flex-wrap:nowrap"},h("div",{class:"grow"},ms),h("button",{class:"btn",type:"button",onclick:()=>{const n=Number(ms.value);if(n===j.stage)return;j.stage=n;j.steps.push({s:n,at:Date.now()});touch(j,"Moved by hand to "+STAGES[n].name);}},"Move")));
   }
   app.append(fs);
-  if(j.log.length){
-    const hsn=h("details",{class:"sec"},h("summary",{style:"cursor:pointer;font-weight:600"},"History ("+j.log.length+")"),
-      [...j.log].reverse().map(l=>h("div",{class:"log"},h("time",null,fdt(l.at)),l.t)));
-    app.append(hsn);
-  }
+  app.append(historySection(j));
   app.append(h("button",{class:"btn danger",type:"button",style:"margin-top:16px;width:100%",onclick:()=>confirmSheet("Delete this job?","This removes "+vehName(j)+(j.ro?" (RO "+j.ro+")":"")+" with its parts, hours, claims and notes. It cannot be undone.","Delete job",()=>{S.jobs=S.jobs.filter(x=>x.id!==j.id);S.view.name="list";Store.save("job_"+j.id);render();},true)},"Delete this job"));
+}
+
+/* ---------- car history ---------- */
+function fdur(ms){const hr=ms/3600000;if(hr<1)return "under an hour";if(hr<48)return Math.round(hr)+" hour"+(Math.round(hr)===1?"":"s");return Math.round(hr/24)+" days";}
+function historyEvents(j){
+  return [...j.log.map(l=>({at:l.at,t:l.t})),...j.notes.map(n=>({at:n.at,t:"Note: "+n.text}))].sort((a,b)=>b.at-a.at);
+}
+function historyText(j){
+  const c=calc(j);
+  return ["History for "+vehName(j)+(j.ro?" (RO "+j.ro+")":"")+(j.vin?", VIN "+j.vin:""),
+    "Now: "+(j.total==="total"?"Total loss":STAGES[j.stage].name)+". My hours "+fh(c.my)+", claimed "+fh(c.claimed)+".","",
+    ...historyEvents(j).reverse().map(e=>fdt(e.at)+"  "+e.t)].join("\n");
+}
+function historySection(j){
+  const now=Date.now(),closed=isClosed(j);
+  const ev=historyEvents(j);
+  const end=closed&&ev.length?ev[0].at:now;
+  const days=Math.floor((end-j.created)/86400000)+1;
+  const sec=h("div",{class:"sec"},h("h2",null,"Car history",h("span",{class:"num"},(closed?"":"Day ")+days+(closed?(days===1?" day":" days"):""))));
+  sec.append(h("p",{class:"small muted",style:"margin:0 0 8px"},"Came in "+fdate(j.created)+". Every step, part, claim and note is kept here."));
+  /* same car on other jobs */
+  const again=j.vin?S.jobs.filter(o=>o.id!==j.id&&norm(o.vin)===norm(j.vin)):[];
+  if(again.length){sec.append(h("div",{class:"alert info",style:"margin-bottom:10px"},h("span",{class:"grow"},"This car has been here before (same VIN)."),
+    again.map(o=>h("button",{class:"btn sm",type:"button",onclick:()=>{S.view={...S.view,name:"job",id:o.id,allHist:false};render();window.scrollTo(0,0);}},(o.ro?"RO "+o.ro:"Other visit")+" · "+fdate(o.created)))));}
+  /* time in each step */
+  if(j.steps.length){
+    sec.append(h("div",{class:"small muted",style:"font-weight:600"},"Time in each step"));
+    j.steps.forEach((x,i)=>{const nx=j.steps[i+1];const last=!nx;
+      const d=nx?fdur(nx.at-x.at):(x.s>=6?"finished":j.total==="total"?"stopped":fdur(now-x.at)+" so far");
+      sec.append(h("div",{class:"lrow"},h("span",{class:"grow"},STAGES[x.s].name,h("span",{class:"small muted"}," · from "+fdt(x.at))),h("span",{class:"num"+(last&&!closed?"":"")},d)));});
+  }
+  /* everything that happened */
+  sec.append(h("div",{class:"small muted",style:"font-weight:600;margin-top:12px"},"Everything that happened ("+ev.length+")"));
+  const show=S.view.allHist?ev:ev.slice(0,8);let day="";
+  for(const e of show){const d=new Date(e.at).toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"});
+    if(d!==day){day=d;sec.append(h("div",{class:"hday"},d));}
+    sec.append(h("div",{class:"log"},h("time",null,new Date(e.at).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"})),e.t));}
+  const row=h("div",{class:"row",style:"margin-top:10px"});
+  if(ev.length>8)row.append(h("button",{class:"btn",type:"button",onclick:()=>{S.view.allHist=!S.view.allHist;render();}},S.view.allHist?"Show less":"Show all "+ev.length));
+  const cb=h("button",{class:"btn",type:"button"},"Copy history");cb.addEventListener("click",()=>copyText(historyText(j),cb));row.append(cb);
+  sec.append(row);
+  return sec;
 }
 
 /* ---------- claims ---------- */
@@ -683,7 +723,7 @@ function advanceSheet(j){
   const go=h("button",{class:"btn pri",type:"button"},"Move to "+STAGES[from+1].name);
   function chk(){go.disabled=blockers.length>0||!checks.every(x=>x.checked)||!valid();}
   checks.forEach(x=>x.addEventListener("change",chk));chk();
-  go.addEventListener("click",()=>{if(go.disabled)return;extra();j.stage=from+1;closeSheet();touch(j,STAGES[from].name+" → "+STAGES[from+1].name);window.scrollTo(0,0);});
+  go.addEventListener("click",()=>{if(go.disabled)return;extra();j.stage=from+1;j.steps.push({s:j.stage,at:Date.now()});closeSheet();touch(j,STAGES[from].name+" → "+STAGES[from+1].name);window.scrollTo(0,0);});
   if(blockers.length)body.push(h("p",{class:"small muted",style:"margin:0"},"Fix the red items, then come back to this step."));
   openSheet(STAGES[from].next+"?",body,[h("button",{class:"btn",type:"button",onclick:closeSheet},"Not yet"),go]);
 }
@@ -700,7 +740,7 @@ function vehicleFields(v){
   const read=()=>{const o={};for(const k in f)o[k]=f[k].value.trim();return o;};
   return {node,read,f};
 }
-function newJob(v){return cleanJob({...v,stage:0,created:Date.now(),log:[{t:"Job added",at:Date.now()}]},uid());}
+function newJob(v){return cleanJob({...v,stage:0,created:Date.now(),log:[{t:"Car added to my jobs",at:Date.now()}],steps:[{s:0,at:Date.now()}]},uid());}
 function addVehicleSheet(){
   const vf=vehicleFields({});const fast=h("input",{type:"checkbox",id:"n_fast"});
   const body=[];
