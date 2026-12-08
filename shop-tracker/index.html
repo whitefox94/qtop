@@ -360,7 +360,7 @@ function cleanJob(d,id){
     parts:(Array.isArray(d.parts)?d.parts:[]).map(p=>({id:str(p.id)||uid(),name:str(p.name),partNo:str(p.partNo),qty:Math.max(1,Math.round(num(p.qty))||1),
       status:["ask","here","order","ordered"].includes(p.status)?p.status:"ask",eta:str(p.eta),src:str(p.src)})),
     labor:(Array.isArray(d.labor)?d.labor:[]).map(l=>({id:str(l.id)||uid(),desc:str(l.desc),hrs:r1(l.hrs),type:TYPE_NAME[l.type]?l.type:"body",src:str(l.src)})),
-    supps:(Array.isArray(d.supps)?d.supps:[]).map(s=>({id:str(s.id)||uid(),reason:str(s.reason),status:["needed","asked","received"].includes(s.status)?s.status:"needed",
+    supps:(Array.isArray(d.supps)?d.supps:[]).map(s=>({id:str(s.id)||uid(),reason:str(s.reason),parts:(Array.isArray(s.parts)?s.parts:[]).map(str).filter(Boolean).slice(0,40),status:["needed","asked","received"].includes(s.status)?s.status:"needed",
       at:num(s.at),askedAt:num(s.askedAt),gotAt:num(s.gotAt)})),
     claims:(Array.isArray(d.claims)?d.claims:[]).map(c=>({id:str(c.id)||uid(),kind:str(c.kind)||"extra",hrs:r1(c.hrs),at:num(c.at)})),
     notes:(Array.isArray(d.notes)?d.notes:[]).map(n=>({id:str(n.id)||uid(),text:str(n.text),at:num(n.at)})),
@@ -666,11 +666,12 @@ function renderJob(app,j){
     if(s.status==="needed"){
       acts.append(h("button",{class:"btn pri sm",type:"button",onclick:()=>{s.status="asked";s.askedAt=Date.now();touch(j,"Asked for updated estimate: "+s.reason);}},"I asked for it"));
       const cb=h("button",{class:"btn sm",type:"button"},"Copy the request");
-      cb.addEventListener("click",()=>copyText("Need an updated estimate"+(j.ro?" on RO "+j.ro:"")+" ("+vehName(j)+").\nReason: "+s.reason,cb));acts.append(cb);}
+      cb.addEventListener("click",()=>copyText(suppText(j,s),cb));acts.append(cb);}
     if(s.status==="asked")acts.append(h("button",{class:"btn pri sm",type:"button",onclick:()=>{s.status="received";s.gotAt=Date.now();touch(j,"Updated estimate received");gotSuppSheet(j);}},"I got it"));
     acts.append(h("button",{class:"link small",type:"button",onclick:()=>confirmSheet("Remove this request?","Remove the updated estimate request: "+s.reason,"Remove",()=>{j.supps=j.supps.filter(x=>x.id!==s.id);touch(j);},true)},"Remove"));
     us.append(h("div",{class:"item"},h("div",{class:"row",style:"align-items:baseline"},h("span",{class:"name grow"},s.reason||"Updated estimate"),
-      h("span",{class:"chip "+(s.status==="needed"?"crit":s.status==="asked"?"warn":"good")},lab)),acts));
+      h("span",{class:"chip "+(s.status==="needed"?"crit":s.status==="asked"?"warn":"good")},lab)),
+      (s.parts||[]).length?h("div",{class:"small"},h("b",null,"Parts to add: "),s.parts.join(", ")):null,acts));
   }
   us.append(h("button",{class:"btn",type:"button",style:"margin-top:10px",onclick:()=>suppSheet(j)},"Ask for an updated estimate"));
   app.append(us);
@@ -779,13 +780,16 @@ function advanceSheet(j){
   if(from===0){
     need("ck0","Everything damaged is off the car, and I looked for hidden damage behind it.");
     const yes=h("input",{type:"radio",name:"found",id:"foundY"}),no=h("input",{type:"radio",name:"found",id:"foundN"});
-    const why=h("input",{type:"text",id:"foundWhy",placeholder:"What did you find?"});const whyF=h("div",{class:"hide"},field("What is missing from the estimate?",why));
+    const why=h("input",{type:"text",id:"foundWhy",placeholder:"What did you find?"});const tp=partsInput("foundPart");
+    const whyF=h("div",{class:"hide stack"},field("What did you find?",why),h("div",{class:"small muted",style:"font-weight:600"},"Parts to add to the updated estimate"),tp.node,
+      h("p",{class:"small muted",style:"margin:0"},"These go on the updated estimate request and on this car's parts list, so you get asked if each one is here or needs ordering."));
+    tp.onchange=()=>chk();
     body.push(h("div",{style:"font-weight:600"},"Did you find damage or parts that are not on the estimate?"),
       h("label",{class:"ck"},yes,h("span",null,"Yes. I need an updated estimate.")),h("label",{class:"ck"},no,h("span",null,"No. The estimate covers it.")),whyF);
     yes.addEventListener("change",()=>{whyF.classList.remove("hide");chk();});no.addEventListener("change",()=>{whyF.classList.add("hide");chk();});
     why.addEventListener("input",()=>chk());
-    valid=()=>no.checked||(yes.checked&&why.value.trim().length>0);
-    extra=()=>{if(yes.checked){j.supps.push({id:uid(),reason:why.value.trim(),status:"needed",at:Date.now(),askedAt:0,gotAt:0});j.log.push({t:"Updated estimate needed: "+why.value.trim(),at:Date.now()});}};
+    valid=()=>no.checked||(yes.checked&&(why.value.trim().length>0||tp.read().length>0));
+    extra=()=>{if(yes.checked)addSupp(j,why.value,tp.read());};
   }
   if(from===1){
     if(askN)blockers.push("Ask about "+askN+" part"+(askN>1?"s":"")+" first: here, or need to order? Mark each one in Parts.");
@@ -894,11 +898,29 @@ function planSheet(j){
   openSheet("Repair plan",[ta],[h("button",{class:"btn",type:"button",onclick:closeSheet},"Cancel"),
     h("button",{class:"btn pri",type:"button",onclick:()=>{j.plan=ta.value.trim();closeSheet();touch(j,"Repair plan updated");}},"Save plan")]);ta.focus();
 }
+/* a list of part names the tech types in; a new empty row appears as the last one is filled */
+function partsInput(prefix){
+  const box=h("div",{class:"stack",style:"gap:8px"});const inputs=[];let onchange=()=>{};
+  function addRow(){const i=h("input",{type:"text",id:prefix+inputs.length,placeholder:inputs.length?"Another part":"Part name, for example radiator support",autocomplete:"off","aria-label":"Part "+(inputs.length+1)});
+    i.addEventListener("input",()=>{if(inputs[inputs.length-1].value.trim()&&inputs.length<40)addRow();onchange();});inputs.push(i);box.append(i);}
+  addRow();
+  return {node:box,first:inputs[0],read:()=>{const seen=new Set(),out=[];for(const i of inputs){const v=i.value.trim();if(v&&!seen.has(norm(v))){seen.add(norm(v));out.push(v);}}return out;},set onchange(f){onchange=f;}};
+}
+/* one updated estimate request, with the parts it needs. The parts also go on the job's parts list. */
+function addSupp(j,reason,parts){
+  reason=str(reason)||(parts.length?"Parts found that are not on the estimate":"Updated estimate");
+  j.supps.push({id:uid(),reason,parts,status:"needed",at:Date.now(),askedAt:0,gotAt:0});
+  let added=0;for(const n of parts)if(!j.parts.some(p=>norm(p.name)===norm(n))){j.parts.push({id:uid(),name:n,partNo:"",qty:1,status:"ask",eta:"",src:"supp"});added++;}
+  j.log.push({t:"Updated estimate needed: "+reason+(parts.length?". Parts to add: "+parts.join(", "):""),at:Date.now()});
+  return added;
+}
+function suppText(j,s){return "Need an updated estimate"+(j.ro?" on RO "+j.ro:"")+" ("+vehName(j)+").\nReason: "+s.reason+((s.parts||[]).length?"\nParts to add:\n"+s.parts.map(n=>"- "+n).join("\n"):"");}
 function suppSheet(j){
-  const why=h("textarea",{id:"suppWhy",placeholder:"What is missing from the estimate? Damage found, extra parts, extra time"});
-  openSheet("Updated estimate",[field("Why do you need it?",why)],[h("button",{class:"btn",type:"button",onclick:closeSheet},"Cancel"),
-    h("button",{class:"btn pri",type:"button",onclick:()=>{const t=why.value.trim();if(!t){why.focus();return;}
-      j.supps.push({id:uid(),reason:t,status:"needed",at:Date.now(),askedAt:0,gotAt:0});closeSheet();touch(j,"Updated estimate needed: "+t);}},"Add to this job")]);why.focus();
+  const why=h("textarea",{id:"suppWhy",placeholder:"What is missing from the estimate? Damage found, extra time"});const tp=partsInput("suppPart");
+  openSheet("Updated estimate",[field("Why do you need it?",why),h("div",{class:"small muted",style:"font-weight:600"},"Parts to add to the updated estimate"),tp.node,
+    h("p",{class:"small muted",style:"margin:0"},"These also go on this car's parts list.")],[h("button",{class:"btn",type:"button",onclick:closeSheet},"Cancel"),
+    h("button",{class:"btn pri",type:"button",onclick:()=>{const t=why.value.trim(),parts=tp.read();if(!t&&!parts.length){why.focus();return;}
+      addSupp(j,t,parts);closeSheet();touch(j);}},"Add to this job")]);why.focus();
 }
 function gotSuppSheet(j){
   const body=[h("p",{style:"margin:0"},"Add the new lines so your hours and parts match the updated estimate. Lines already on the job are left out, and changed hours replace the old ones.")];
