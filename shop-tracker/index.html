@@ -764,7 +764,10 @@ function renderJob(app,j){
       h("span",{class:"chip "+(s.status==="needed"?"crit":s.status==="asked"?"warn":"good")},lab)),
       (s.parts||[]).length?h("div",{class:"small"},h("b",null,"Parts to add: "),s.parts.join(", ")):null,acts));
   }
-  us.append(h("button",{class:"btn",type:"button",style:"margin-top:10px",onclick:()=>suppSheet(j)},"Ask for an updated estimate"));
+  us.append(h("div",{class:"row",style:"margin-top:10px"},
+    imgLimits?h("button",{class:"btn pri",type:"button",onclick:()=>photoTray("est",{mode:"supp",jobId:j.id})},"Take photos of the updated estimate"):null,
+    h("button",{class:"btn",type:"button",onclick:()=>suppSheet(j)},"Ask for an updated estimate")));
+  if(!imgLimits&&S.sampleChecked)us.append(h("p",{class:"small muted",style:"margin:8px 0 0"},"Photo reading is not available in this view. Add the new lines by hand under Parts and Labor lines."));
   app.append(us);
 
   /* plan + notes */
@@ -1118,8 +1121,14 @@ function photoTray(kind,ctx){
     if(kind==="car"&&!j.thumb&&items[0].data)j.thumb=items[0].data;
     const t={id:uid(),kind,jobId:j.id,mode:ctx.mode,groups:items.map(i=>i.blobs),n:items.length,split:items.some(i=>i.split),status:"queued",tries:0,at:Date.now()};
     TASKS.push(t);saveTask(t);closeSheet();
+    if(ctx.mode==="supp"){ /* a photo of it means it is in hand: close out the open requests */
+      const open=j.supps.filter(x=>x.status!=="received");
+      for(const x of open){if(!x.askedAt)x.askedAt=Date.now();x.status="received";x.gotAt=Date.now();}
+      if(!j.supps.length)j.supps.push({id:uid(),reason:"Updated estimate (photographed)",parts:[],status:"received",at:Date.now(),askedAt:Date.now(),gotAt:Date.now()});
+      if(open.length)j.log.push({t:"Updated estimate received",at:Date.now()});
+    }
     S.view={...S.view,name:"job",id:j.id,allHist:false};
-    touch(j,items.length+(kind==="est"?" estimate":" damage")+" photo"+(items.length>1?"s":"")+" sent for reading");
+    touch(j,items.length+(kind==="est"?(ctx.mode==="supp"?" updated estimate":" estimate"):" damage")+" photo"+(items.length>1?"s":"")+" sent for reading");
     if(!ctx.jobId)window.scrollTo(0,0);
     runTasks();
   });
