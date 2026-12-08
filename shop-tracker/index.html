@@ -261,6 +261,14 @@ label.ck,.half,.rline{border-width:1px;border-radius:10px}
 .tot .lab{font-size:12.5px;color:var(--muted);line-height:1.25;margin-top:2px}
 .tot .mine{border-color:var(--accent);background:var(--accent-soft)}
 .grp .gh{margin-left:auto;font-weight:600;letter-spacing:0;text-transform:none;font-size:13px}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.days button{min-height:54px;border:1px solid var(--line);border-radius:10px;background:var(--raised);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:2px;font-size:12.5px}
+.days button span{font-family:var(--display);font-weight:700;font-size:17px}
+.days button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.duerow{display:flex;width:100%;gap:10px;align-items:center;text-align:left;background:var(--raised);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:10px 14px;margin-top:12px;cursor:pointer;box-shadow:var(--shadow)}
+.duerow.warn{border-left-color:var(--warn);background:var(--warn-bg)}
+.duerow.crit{border-left-color:var(--crit);background:var(--crit-bg)}
+.chip.due{background:var(--accent-soft);border-color:transparent;color:var(--ink)}
 .hide{display:none!important}
 @media (max-width:400px){.tile .num{font-size:26px}.hero h2{font-size:30px}.steps span{font-size:10px}}
 </style>
@@ -358,6 +366,9 @@ function attn(j){
   for(const t of TASKS)if(t.jobId===j.id)a.push(t.status==="check"?{task:1,lv:"warn",s:"Check photo reading"}:t.status==="failed"?{task:1,lv:"crit",s:"Photos not read"}:{task:1,lv:"info",s:"Reading photos"});
   const ask=j.parts.filter(p=>p.status==="ask").length,ord=j.parts.filter(p=>p.status==="order").length;
   const need=j.supps.filter(s=>s.status==="needed").length,asked=j.supps.filter(s=>s.status==="asked").length;
+  const du=dueInfo(j);
+  if(du&&!du.closed&&du.days<0)a.push({lv:"crit",t:"This car was due "+du.long+".",s:du.s});
+  else if(du&&!du.closed&&du.days===0)a.push({lv:"warn",t:"This car is due today.",s:"Due today"});
   if(j.total==="possible")a.push({lv:"crit",t:"Possible total. Check before you order parts or do more work.",s:"Possible total"});
   if(j.total==="total"){
     if(c.readyTotal>0)a.push({lv:"good",t:"Claim "+fh(c.readyTotal)+" h for this total loss.",s:"Claim "+fh(c.readyTotal)+" h",act:"claim"});
@@ -369,7 +380,7 @@ function attn(j){
   if(asked)a.push({lv:"warn",t:"Waiting on the updated estimate.",s:"Waiting on updated estimate"});
   if(j.stage===2&&!j.paintTold)a.push({lv:"info",t:"When the repair is done, tell the paint shop the car is ready for prep.",s:"Tell paint shop when done"});
   if(j.stage>=3&&j.stage<6&&!j.paintTold)a.push({lv:"crit",t:"Paint shop has not been told this car is ready for prep.",s:"Tell paint shop",act:"told"});
-  if(c.c1&&j.stage<3)a.push({lv:"crit",t:"The first "+S.settings.pct+"% is on your check, but this car is not in prep yet. Undo it under My hours if that was a mistake.",s:"Hours added too early"});
+  if(c.c1&&j.stage<3&&!j.priorFirst)a.push({lv:"crit",t:"The first "+S.settings.pct+"% is on your check, but this car is not in prep yet. Undo it under My hours if that was a mistake.",s:"Hours added too early"});
   if(c.over)a.push({lv:"crit",t:"You claimed "+fh(c.claimed)+" h but your hours on this job now add to "+fh(c.my)+" h. Check the labor lines.",s:"Hours don't match"});
   if(c.ready>0)a.push({lv:"good",t:"Ready to claim: "+fh(c.ready)+" h.",s:"Claim "+fh(c.ready)+" h",act:"claim"});
   return a;
@@ -447,14 +458,15 @@ function cleanJob(d,id){
     labor:(Array.isArray(d.labor)?d.labor:[]).map(l=>({id:str(l.id)||uid(),desc:str(l.desc),hrs:r1(l.hrs),type:TYPE_NAME[l.type]?l.type:"body",src:str(l.src)})),
     supps:(Array.isArray(d.supps)?d.supps:[]).map(s=>({id:str(s.id)||uid(),reason:str(s.reason),parts:(Array.isArray(s.parts)?s.parts:[]).map(str).filter(Boolean).slice(0,40),status:["needed","asked","received"].includes(s.status)?s.status:"needed",
       at:num(s.at),askedAt:num(s.askedAt),gotAt:num(s.gotAt)})),
-    claims:(Array.isArray(d.claims)?d.claims:[]).map(c=>({id:str(c.id)||uid(),kind:str(c.kind)||"extra",hrs:r1(c.hrs),at:num(c.at)})),
+    claims:(Array.isArray(d.claims)?d.claims:[]).map(c=>({id:str(c.id)||uid(),kind:str(c.kind)||"extra",hrs:r1(c.hrs),at:num(c.at),prior:!!c.prior})),
     notes:(Array.isArray(d.notes)?d.notes:[]).map(n=>({id:str(n.id)||uid(),text:str(n.text),at:num(n.at)})),
     log:(Array.isArray(d.log)?d.log:[]).map(l=>({t:str(l.t),at:num(l.at)})).slice(-300),
     steps:(Array.isArray(d.steps)?d.steps:[]).map(x=>({s:Math.min(6,Math.max(0,Math.round(num(x.s)))),at:num(x.at)})).filter(x=>x.at>0).slice(-60),
     thumb:typeof d.thumb==="string"&&d.thumb.indexOf("data:image/jpeg;base64,")===0?d.thumb:"",
+    due:/^\d{4}-\d{2}-\d{2}$/.test(str(d.due))?str(d.due):"",priorFirst:!!d.priorFirst,
     created:num(d.created)||Date.now()};
 }
-function touch(j,logText){if(logText){j.log.push({t:logText,at:Date.now()});if(j.log.length>300)j.log=j.log.slice(-300);}Store.save("job_"+j.id);render();}
+function touch(j,logText){settlePrior(j);if(logText){j.log.push({t:logText,at:Date.now()});if(j.log.length>300)j.log=j.log.slice(-300);}Store.save("job_"+j.id);render();}
 function showSave(){
   const el=$("saveState");el.onclick=null;el.className="save";
   if(S.load!=="ready"){el.textContent="";return;}
@@ -537,7 +549,7 @@ function renderCars(app,fab){
     return;
   }
   const ws=weekStart(0);let wk=0,ready=0;
-  for(const j of S.jobs){ready+=calc(j).ready;for(const cl of j.claims)if(cl.at>=ws)wk+=cl.hrs;}
+  for(const j of S.jobs){ready+=calc(j).ready;for(const cl of j.claims)if(cl.at>=ws&&!cl.prior)wk+=cl.hrs;}
   app.append(h("button",{class:"sumline",type:"button",onclick:()=>goTab("hours")},
     h("span",null,h("span",{class:"num",style:"font-size:22px"},fh(wk)+" h"),S.settings.goal>0?" of my "+fh(S.settings.goal)+" h goal this week":" on my check this week"),
     ready>0?h("span",{class:"chip good"},fh(ready)+" h not added yet"):h("span",{class:"small muted"},"See my hours ›")));
@@ -552,7 +564,7 @@ function renderCars(app,fab){
   const listEl=h("div",{id:"cards"});app.append(listEl);
   function draw(){
     listEl.textContent="";const q=norm(S.view.q);
-    const jobs=open.filter(j=>(f==="all"||needsMe(j))&&hit(j,q)).sort((a,b)=>(b.fast4-a.fast4)||(a.created-b.created));
+    const jobs=open.filter(j=>(f==="all"||needsMe(j))&&hit(j,q)).sort((a,b)=>(b.fast4-a.fast4)||((a.due||"9999").localeCompare(b.due||"9999"))||(a.created-b.created));
     if(!jobs.length){listEl.append(h("p",{class:"muted",style:"padding:20px 0"},q?"Nothing in the shop matches that search. Finished cars are under History.":f==="me"?"Nothing needs you right now.":"No cars in the shop. Finished cars are under History."));return;}
     groupCards(listEl,STAGES.map((st,i)=>({name:st.name,jobs:jobs.filter(j=>j.stage===i)})));
   }
@@ -567,8 +579,8 @@ function renderHours(app){
   const rows=[];let ready=0,later=0;const notAdded=[],coming=[],wrong=[];
   for(const j of S.jobs){const c=calc(j);ready+=c.ready;later+=c.later;
     if(c.ready>0)notAdded.push([j,c]);if(c.later>0&&!isClosed(j))coming.push([j,c]);
-    if(c.over||(c.c1&&j.stage<3&&j.total!=="total"))wrong.push([j,c]);
-    for(const cl of j.claims)if(cl.at>=a&&cl.at<b)rows.push({j,cl});}
+    if(c.over||(c.c1&&j.stage<3&&j.total!=="total"&&!j.priorFirst))wrong.push([j,c]);
+    for(const cl of j.claims)if(cl.at>=a&&cl.at<b&&!cl.prior)rows.push({j,cl});}
   rows.sort((x,y)=>x.cl.at-y.cl.at);
   const tot=r1(rows.reduce((t,x)=>t+x.cl.hrs,0));
   app.append(h("div",{class:"wk"},
@@ -658,6 +670,7 @@ function card(j){
       h("div",{class:"meta"},[j.ro?"RO "+j.ro:"No RO",j.color,fh(c.my)+" h mine",fh(c.claimed)+" h on my check",isClosed(j)?"Closed "+fdate(closedAt(j)):""].filter(Boolean).join(" · ")),
       rail(j),
       h("div",{class:"chips"},j.fast4?h("span",{class:"chip fast"},"Fast 4"):null,
+        (()=>{const d=dueInfo(j);return d&&!d.closed&&d.days>0?h("span",{class:"chip due"},d.s):null;})(),
         j.total==="total"?h("span",{class:"chip crit"},"Total loss"):null,
         a.filter(x=>x.lv!=="info"||x.task).map(x=>h("span",{class:"chip "+(x.lv==="info"?"":x.lv)},x.s)))));
 }
@@ -679,6 +692,9 @@ function renderJob(app,j){
         j.total==="possible"?h("span",{class:"chip crit"},"Possible total"):null,
         j.total==="total"?h("span",{class:"chip crit"},"Total loss"):null)));
   app.append(hero);
+  {const d=dueInfo(j);
+   app.append(h("button",{class:"duerow"+(d&&d.lv?" "+d.lv:""),type:"button",onclick:()=>dueSheet(j)},
+     h("span",{class:"grow"},h("span",{class:"small muted"},"Needs to be done by"),h("br"),h("b",null,d?d.long:"No day set")),h("span",{class:"link"},d?"Change":"Set the day")));}
   if(j.labor.length){const p=S.settings.pct;
     app.append(h("div",{class:"tot"},
       h("div",{class:"mine"},h("div",{class:"num"},fh(c.my)+" h"),h("div",{class:"lab"},"my hours on this car")),
@@ -714,7 +730,7 @@ function renderJob(app,j){
   }else{
     const p=S.settings.pct;
     const h1=h("div",{class:"half"+(c.c1?" paid":c.readyFirst?" rdy":"")},h("div",{class:"small muted"},"First "+p+"%"),h("div",{class:"num"},fh(c.first)+" h"),
-      h("div",{class:"small"},c.c1?"On my check "+fdate(j.claims.find(x=>x.kind==="first").at):j.stage>=3?"Not added yet":"Goes on my check when I move it to prep"));
+      h("div",{class:"small"},c.c1?(j.claims.find(x=>x.kind==="first").prior?"Already paid before I added this car":"On my check "+fdate(j.claims.find(x=>x.kind==="first").at)):j.stage>=3?"Not added yet":"Goes on my check when I move it to prep"));
     const restClaimed=c.c1&&j.stage>=6&&c.ready===0&&c.claimed>=c.my-0.05;
     const h2=h("div",{class:"half"+(restClaimed?" paid":c.readyRest?" rdy":"")},h("div",{class:"small muted"},"Last "+(100-p)+"%"),h("div",{class:"num"},fh(restClaimed?r1(c.claimed-c.first):c.rest)+" h"),
       h("div",{class:"small"},restClaimed?"On my check":j.stage>=6?"Not added yet":"Goes on my check when reassembly is done"));
@@ -729,7 +745,7 @@ function renderJob(app,j){
   if(j.claims.length){
     hs.append(h("div",{style:"margin-top:10px"},j.claims.map(cl=>h("div",{class:"lrow"},
       h("span",{class:"num"},fh(cl.hrs)+" h"),
-      h("span",{class:"grow small"},({first:"First part",final:"Final part",extra:"Added hours",total:"Total loss"})[cl.kind]||"Claim"," · ",fdate(cl.at)),
+      h("span",{class:"grow small"},cl.prior?"First part · paid before I added this car":[({first:"First part",final:"Final part",extra:"Added hours",total:"Total loss"})[cl.kind]||"Claim"," · ",fdate(cl.at)]),
       h("button",{class:"link small",type:"button",onclick:()=>confirmSheet("Undo this claim?","Remove the "+fh(cl.hrs)+" h claim from "+fdate(cl.at)+"?","Undo claim",()=>{j.claims=j.claims.filter(x=>x.id!==cl.id);touch(j,"Undid a "+fh(cl.hrs)+" h claim");},true)},"Undo")))));
   }
   app.append(hs);
@@ -806,6 +822,11 @@ function renderJob(app,j){
   /* flags + history */
   const fs=h("div",{class:"sec"},h("h2",null,"Job flags"));
   fs.append(h("label",{class:"ck"},h("input",{type:"checkbox",id:"fast4",checked:j.fast4,onchange:e=>{j.fast4=e.target.checked;touch(j,j.fast4?"Marked Fast 4":"Fast 4 removed");}}),h("span",null,h("b",null,"Fast 4"),h("br"),h("span",{class:"small muted"},"Fast 4 cars show first in every list."))));
+  fs.append(h("label",{class:"ck",style:"margin-top:8px"},h("input",{type:"checkbox",id:"priorFirst",checked:j.priorFirst,onchange:e=>{
+      j.priorFirst=e.target.checked;const c1=j.claims.find(x=>x.kind==="first");
+      if(j.priorFirst){if(c1)c1.prior=true;}else if(c1&&c1.prior)j.claims=j.claims.filter(x=>x!==c1);
+      touch(j,j.priorFirst?"First part marked as already paid before the car was added":"First part no longer marked as already paid");}}),
+    h("span",null,h("b",null,"First "+S.settings.pct+"% was already paid"),h("br"),h("span",{class:"small muted"},"For a car that was already past prep when you added it. Those hours stay off this week's check, and only the last "+(100-S.settings.pct)+"% is added when it is done."))));
   const tb=(k,t,cls)=>h("button",{type:"button",class:cls,"aria-pressed":String(j.total===k),onclick:()=>setTotal(j,k)},t);
   fs.append(h("div",{class:"small muted",style:"margin:12px 0 4px;font-weight:600"},"Total loss status"),
     h("div",{class:"seg",role:"group","aria-label":"Total loss status"},tb("","Repairing","g"),tb("possible","Possible total","w"),tb("total","Total loss","c")));
@@ -817,6 +838,46 @@ function renderJob(app,j){
   app.append(fs);
   app.append(historySection(j));
   app.append(h("button",{class:"btn danger",type:"button",style:"margin-top:16px;width:100%",onclick:()=>confirmSheet("Delete this job?","This removes "+vehName(j)+(j.ro?" (RO "+j.ro+")":"")+" with its parts, hours, claims and notes. It cannot be undone.","Delete job",()=>{TASKS.filter(t=>t.jobId===j.id).forEach(dropTask);S.jobs=S.jobs.filter(x=>x.id!==j.id);S.view.name="list";Store.save("job_"+j.id);render();},true)},"Delete this job"));
+}
+
+/* ---------- day it has to be done by ---------- */
+function ymd(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+function dueDate(v){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(v||"");return m?new Date(+m[1],+m[2]-1,+m[3]):null;}
+function dueInfo(j){
+  const d=dueDate(j.due);if(!d)return null;
+  const t=new Date();t.setHours(0,0,0,0);const days=Math.round((d-t)/86400000);
+  const wd=d.toLocaleDateString(undefined,{weekday:"long"}),sh=d.toLocaleDateString(undefined,{weekday:"short"}),md=d.toLocaleDateString(undefined,{month:"short",day:"numeric"});
+  const closed=isClosed(j);
+  const lv=closed?"":days<0?"crit":days===0?"warn":"";
+  const s=days<0?"Overdue: was due "+sh+" "+md:days===0?"Due today":days===1?"Due tomorrow":days<7?"Due "+sh:"Due "+md;
+  const long=wd+", "+md+(days<0?" ("+(-days)+" day"+(days===-1?"":"s")+" late)":days===0?" (today)":days===1?" (tomorrow)":" (in "+days+" days)");
+  return {days,lv,s,long,closed};
+}
+/* seven day buttons starting today, plus a date box for later */
+function dayPicker(val){
+  let cur=val||"";const box=h("div",{class:"days"}),date=h("input",{type:"date",id:"dueDate",value:cur,"aria-label":"Or pick a date"});
+  const t=new Date();t.setHours(0,0,0,0);const btns=[];
+  for(let i=0;i<7;i++){const d=new Date(t);d.setDate(t.getDate()+i);const v=ymd(d);
+    const b=h("button",{type:"button","aria-pressed":"false",onclick:()=>{cur=cur===v?"":v;date.value=cur;paint();}},
+      h("b",null,i===0?"Today":d.toLocaleDateString(undefined,{weekday:"short"})),h("span",null,d.getDate()));b.dataset.v=v;btns.push(b);box.append(b);}
+  function paint(){for(const b of btns)b.setAttribute("aria-pressed",String(b.dataset.v===cur));}
+  date.addEventListener("change",()=>{cur=/^\d{4}-\d{2}-\d{2}$/.test(date.value)?date.value:"";paint();});paint();
+  return {node:h("div",{class:"stack",style:"gap:8px"},box,field("Or pick a later date",date)),read:()=>cur};
+}
+function dueSheet(j){
+  const dp=dayPicker(j.due);
+  openSheet("Needs to be done by",[h("p",{class:"small muted",style:"margin:0"},"Pick the day this car has to be finished. Tap the same day again to clear it."),dp.node],
+    [h("button",{class:"btn",type:"button",onclick:closeSheet},"Cancel"),
+     h("button",{class:"btn pri",type:"button",onclick:()=>{const v=dp.read();if(v===j.due){closeSheet();return;}j.due=v;closeSheet();const i=dueInfo(j);touch(j,v?"Due day set: "+i.long.replace(/ \(.*$/,""):"Due day cleared");}},"Save")]);
+}
+/* a car added part-way through: its first part was paid before the app knew about it. Keep that out of this week's hours. */
+function settlePrior(j){
+  if(!j.priorFirst||j.total==="total")return;
+  if(j.claims.some(c=>c.kind==="final"||c.kind==="extra"))return;
+  const my=r1(j.labor.reduce((a,l)=>a+(S.settings.mine.includes(l.type)?num(l.hrs):0),0));const first=r1(my*S.settings.pct/100);
+  const c=j.claims.find(x=>x.kind==="first");
+  if(c){if(c.prior&&c.hrs!==first){if(first>0)c.hrs=first;else j.claims=j.claims.filter(x=>x!==c);}}
+  else if(first>0)j.claims.push({id:uid(),kind:"first",hrs:first,at:j.created,prior:true});
 }
 
 /* ---------- hours total at check-in ---------- */
@@ -876,6 +937,7 @@ function historySection(j){
 /* ---------- claims ---------- */
 function addClaim(j,kind,hrs){hrs=r1(hrs);if(!(hrs>0))return;j.claims.push({id:uid(),kind,hrs,at:Date.now()});touch(j,"Claimed "+fh(hrs)+" h ("+({first:"first part",final:"final part",extra:"added hours",total:"total loss"})[kind]+")");}
 function claimReady(j,quiet){
+  settlePrior(j);
   const c=calc(j);const now=Date.now();let did=[];
   const push=(kind,hrs)=>{hrs=r1(hrs);if(hrs>0){j.claims.push({id:uid(),kind,hrs,at:now});did.push(fh(hrs)+" h");}};
   if(c.readyTotal)push("total",c.readyTotal);
@@ -972,18 +1034,32 @@ function vehicleFields(v){
   const read=()=>{const o={};for(const k in f)o[k]=f[k].value.trim();return o;};
   return {node,read,f};
 }
-function newJob(v){return cleanJob({...v,stage:0,created:Date.now(),log:[{t:"Car added to my jobs",at:Date.now()}],steps:[{s:0,at:Date.now()}]},uid());}
+function newJob(v){const st=Math.min(6,Math.max(0,Math.round(num(v.stage))));const now=Date.now();
+  return cleanJob({...v,stage:st,created:now,paintTold:st>=3?{at:now,who:""}:null,
+    log:[{t:"Car added to my jobs"+(st>0?", already in "+STAGES[st].name:"")+(st>=3?(v.priorFirst?". First part of the hours was already paid before it was added":". First part of the hours not paid yet"):""),at:now}],steps:[{s:st,at:now}]},uid());}
 function addVehicleSheet(){
   const vf=vehicleFields({});const fast=h("input",{type:"checkbox",id:"n_fast"});
-  const body=[];
-  if(imgLimits)body.push(h("button",{class:"btn pri big",type:"button",onclick:()=>photoTray("est",{mode:"new"})},"Take photos of the estimate"),
-    h("p",{class:"small muted",style:"margin:0"},"Take as many photos as the estimate has pages. The car is added right away and the lines fill in while you keep working."),
-    h("div",{class:"grp",style:"margin:6px 0 0"},"Or type it in"));
-  else body.push(h("div",{class:"alert info"},sample===null&&S.sampleChecked?"Reading estimates from a photo is not available in this view. Type the car in, then add lines by hand.":"Type the car in. You can add parts and labor on the next screen."));
-  body.push(vf.node,h("label",{class:"ck"},fast,h("span",null,"This is a Fast 4 job")));
-  openSheet("Add a vehicle",body,[h("button",{class:"btn",type:"button",onclick:closeSheet},"Cancel"),
-    h("button",{class:"btn pri",type:"button",onclick:()=>{const v=vf.read();if(!v.ro&&!v.make&&!v.model){vf.f.ro.focus();return;}
-      const j=newJob({...v,fast4:fast.checked});S.jobs.push(j);S.view={...S.view,name:"job",id:j.id};closeSheet();touch(j);window.scrollTo(0,0);}},"Add car")]);
+  const stage=sel("n_stage",STAGES.slice(0,6).map((x,i)=>[i,i===0?"Just came in (Disassembly)":"Already in "+x.name]),0);
+  const pY=h("input",{type:"radio",name:"n_paid",id:"n_paidY"}),pN=h("input",{type:"radio",name:"n_paid",id:"n_paidN"});
+  const paidBox=h("div",{class:"stack hide",style:"gap:8px"},h("div",{style:"font-weight:600"},"This car is already past prep. Was the first "+S.settings.pct+"% of its hours already paid to you?"),
+    h("label",{class:"ck"},pY,h("span",null,h("b",null,"Yes, already paid."),h("br"),h("span",{class:"small muted"},"It stays off this week's check. Only the last "+(100-S.settings.pct)+"% is added when reassembly is done."))),
+    h("label",{class:"ck"},pN,h("span",null,h("b",null,"No, not paid yet."),h("br"),h("span",{class:"small muted"},"The first "+S.settings.pct+"% goes on this week's check as soon as the hours are in."))));
+  const msg=h("div",{class:"alert crit hide",role:"alert"});
+  stage.addEventListener("change",()=>paidBox.classList.toggle("hide",Number(stage.value)<3));
+  const dp=dayPicker("");
+  const init=()=>{const st=Number(stage.value);
+    if(st>=3&&!pY.checked&&!pN.checked){msg.textContent="Answer the question about the first "+S.settings.pct+"% so your hours come out right.";msg.classList.remove("hide");pY.focus();return null;}
+    return {...vf.read(),fast4:fast.checked,stage:st,priorFirst:st>=3&&pY.checked,due:dp.read()};};
+  const body=[field("Where is this car right now?",stage),paidBox,
+    h("div",{style:"font-weight:600"},"Needs to be done by"),dp.node,
+    h("label",{class:"ck"},fast,h("span",null,"This is a Fast 4 job")),
+    h("div",{class:"grp",style:"margin:6px 0 0"},"Car details"),
+    h("p",{class:"small muted",style:"margin:0"},imgLimits?"Leave these empty if you are taking photos of the estimate. They fill in from the photos.":"Type the car in. You can add parts and labor on the next screen."),
+    vf.node,msg];
+  const typed=h("button",{class:"btn"+(imgLimits?"":" pri"),type:"button",onclick:()=>{const v=init();if(!v)return;
+      if(!v.ro&&!v.make&&!v.model){msg.textContent="Type the RO number or the make and model, or take photos of the estimate.";msg.classList.remove("hide");vf.f.ro.focus();return;}
+      const j=newJob(v);S.jobs.push(j);S.view={...S.view,name:"job",id:j.id,allHist:false};closeSheet();touch(j);window.scrollTo(0,0);}},imgLimits?"Add without photos":"Add car");
+  openSheet("Add a vehicle",body,[typed,imgLimits?h("button",{class:"btn pri",type:"button",onclick:()=>{const v=init();if(!v)return;photoTray("est",{mode:"new",init:v});}},"Photos of the estimate"):null]);
 }
 function vehicleSheet(j){
   const vf=vehicleFields(j);
@@ -1149,7 +1225,7 @@ function photoTray(kind,ctx){
   go.addEventListener("click",()=>{
     if(!items.length||busy)return;
     let j=ctx.jobId?job(ctx.jobId):null;
-    if(!j){j=newJob({});S.jobs.push(j);}
+    if(!j){j=newJob(ctx.init||{});S.jobs.push(j);}
     if(kind==="car"&&!j.thumb&&items[0].data)j.thumb=items[0].data;
     const t={id:uid(),kind,jobId:j.id,mode:ctx.mode,groups:items.map(i=>i.blobs),n:items.length,split:items.some(i=>i.split),status:"queued",tries:0,at:Date.now()};
     TASKS.push(t);saveTask(t);closeSheet();
