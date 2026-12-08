@@ -50,6 +50,10 @@ header.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:2p
 .wk .mid b{font-family:var(--display);font-size:22px;display:block;line-height:1.1}
 .bigsum{background:var(--raised);border:1px solid var(--line);border-left:6px solid var(--accent);border-radius:8px;padding:14px;margin-top:12px}
 .bigsum .num{font-size:52px;line-height:1}
+.goal{display:flex;flex-direction:column;gap:6px;margin:12px 0 6px}
+.gbar{height:16px;border-radius:4px;background:var(--line);overflow:hidden}
+.gbar i{display:block;height:100%;background:var(--accent)}
+.gbar.hit i{background:var(--good)}
 .sumline{display:flex;width:100%;gap:8px;align-items:baseline;justify-content:space-between;background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:14px 0 12px;cursor:pointer;text-align:left}
 .rowbtn{display:flex;width:100%;gap:10px;align-items:baseline;background:none;border:0;border-top:1px solid var(--line);padding:10px 0;text-align:left;cursor:pointer}
 .rowbtn .num{font-size:20px;white-space:nowrap;min-width:52px}
@@ -212,7 +216,7 @@ const DAYS=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturda
 const LS_KEY="bodyshop.tracker.v1";
 
 /* ---------- state ---------- */
-const S={jobs:[],settings:{pct:75,mine:["body","frame","structural","mechanical"],weekStart:1,rate:0},
+const S={jobs:[],settings:{pct:75,mine:["body","frame","structural","mechanical"],weekStart:1,rate:0,goal:75},
   view:{name:"list",tab:"cars",id:null,filter:"all",q:"",hq:"",wk:0},load:"loading"};
 let sample=null,imgLimits=null;
 
@@ -351,6 +355,7 @@ function cleanSettings(d){const o={};
   if(num(d.pct)>=1&&num(d.pct)<=99)o.pct=Math.round(num(d.pct));
   if(Array.isArray(d.mine))o.mine=d.mine.filter(t=>TYPE_NAME[t]);
   if(num(d.weekStart)>=0&&num(d.weekStart)<=6)o.weekStart=Math.round(num(d.weekStart));
+  if(d.goal!=null&&num(d.goal)>=0&&num(d.goal)<=500)o.goal=r1(num(d.goal));
   if(d.rate!=null&&num(d.rate)>=0&&num(d.rate)<1000)o.rate=Math.round(num(d.rate)*100)/100;
   return o;}
 function cleanJob(d,id){
@@ -454,7 +459,7 @@ function renderCars(app,fab){
   const ws=weekStart(0);let wk=0,ready=0;
   for(const j of S.jobs){ready+=calc(j).ready;for(const cl of j.claims)if(cl.at>=ws)wk+=cl.hrs;}
   app.append(h("button",{class:"sumline",type:"button",onclick:()=>goTab("hours")},
-    h("span",null,h("span",{class:"num",style:"font-size:22px"},fh(wk)+" h")," on my check this week"),
+    h("span",null,h("span",{class:"num",style:"font-size:22px"},fh(wk)+" h"),S.settings.goal>0?" of my "+fh(S.settings.goal)+" h goal this week":" on my check this week"),
     ready>0?h("span",{class:"chip good"},fh(ready)+" h not added yet"):h("span",{class:"small muted"},"See my hours ›")));
   const f=S.view.filter==="me"?"me":"all";
   const counts={all:open.length,me:open.filter(needsMe).length};
@@ -490,6 +495,7 @@ function renderHours(app){
     h("button",{class:"btn sm",type:"button","aria-label":"Later week",disabled:off>=0,onclick:()=>{S.view.wk=off+1;render();}},"Later ›")));
   app.append(h("div",{class:"bigsum"},h("div",{class:"num"},fh(tot)+" h"),
     h("div",null,"on my check"+(rows.length?" from "+new Set(rows.map(x=>x.j.id)).size+" car"+(new Set(rows.map(x=>x.j.id)).size>1?"s":""):"")),
+    goalNode(tot,off,ready,later),
     st.rate>0?h("div",{class:"small muted"},"About "+money(tot*st.rate)+" before taxes at "+money(st.rate)+" an hour"):null));
   for(const [j,c] of wrong)app.append(h("div",{class:"alert crit",style:"margin-top:8px"},h("span",{class:"grow"},vehName(j)+(j.ro?" (RO "+j.ro+")":"")+": "+(c.over?"more hours are on your check ("+fh(c.claimed)+") than the job has ("+fh(c.my)+").":"the first "+st.pct+"% is on your check but the car is not in prep yet.")),h("button",{class:"btn sm",type:"button",onclick:()=>openJob(j)},"Open")));
   /* the week's lines */
@@ -517,6 +523,21 @@ function renderHours(app){
     s3.append(h("button",{class:"rowbtn",type:"button",onclick:()=>openJob(j)},h("span",{class:"num"},fh(c.later)),
       h("span",{class:"grow"},h("b",null,vehName(j)),h("br"),h("span",{class:"small muted"},(j.ro?"RO "+j.ro+" · ":"")+"Now in "+STAGES[j.stage].name+" · "+parts))));}
   app.append(s3);
+}
+
+/* weekly hours goal: a bar, what is left, and whether the cars in the shop can cover it */
+function goalNode(tot,off,ready,later){
+  const g=S.settings.goal;if(!(g>0))return null;
+  const left=r1(Math.max(0,g-tot)),pct=Math.min(100,Math.round(tot/g*100)),hit=tot>=g-0.05;
+  let line;
+  if(hit)line="Goal met"+(tot>g+0.05?", "+fh(tot-g)+" h over.":".");
+  else if(off<0)line=fh(left)+" h short of the "+fh(g)+" h goal.";
+  else{const pipe=r1(ready+later);
+    line=fh(left)+" h to go to reach "+fh(g)+" h. "+(pipe>=left?"The cars in the shop have "+fh(pipe)+" h still to come, enough to get there if they finish this week.":"The cars in the shop only have "+fh(pipe)+" h still to come. You need "+fh(left-pipe)+" h more work to reach the goal.");}
+  return h("div",{class:"goal"},
+    h("div",{class:"gbar"+(hit?" hit":""),role:"progressbar","aria-valuemin":"0","aria-valuemax":String(g),"aria-valuenow":String(Math.min(tot,g)),"aria-label":"Hours toward the weekly goal"},h("i",{style:"width:"+pct+"%"})),
+    h("div",{class:"row",style:"justify-content:space-between;align-items:baseline"},h("b",null,pct+"% of "+fh(g)+" h goal"),h("span",{class:"chip "+(hit?"good":"")},hit?"Goal met":fh(left)+" h to go")),
+    h("div",{class:"small muted"},line));
 }
 
 /* tab 3: closed cars stay here */
@@ -933,16 +954,17 @@ function settingsSheet(){
   const pct=h("input",{type:"number",id:"s_pct",inputmode:"numeric",min:"1",max:"99",step:"1",value:st.pct});
   const boxes=TYPES.map(([k,t])=>[k,h("input",{type:"checkbox",id:"s_t_"+k,checked:st.mine.includes(k)}),t]);
   const wk=sel("s_wk",DAYS.map((d,i)=>[i,d]),st.weekStart);
+  const goal=h("input",{type:"number",id:"s_goal",inputmode:"decimal",min:"0",step:"0.5",value:st.goal||"",placeholder:"Leave empty for no goal"});
   const rate=h("input",{type:"number",id:"s_rate",inputmode:"decimal",min:"0",step:"0.01",value:st.rate||"",placeholder:"Leave empty to hide dollars"});
   const body=[field("First part of the split, in percent",pct),h("p",{class:"small muted",style:"margin:-6px 0 0"},"75 means 75% goes on your check when you move the car to Prep, and the other 25% when reassembly is done."),
     h("div",{style:"font-weight:600"},"Labor that counts as my hours"),boxes.map(([k,cb,t])=>h("label",{class:"ck"},cb,h("span",null,t))),
-    field("My pay week starts on",wk),field("My pay per flagged hour, in dollars (optional)",rate)];
+    field("My hours goal for each pay week",goal),field("My pay week starts on",wk),field("My pay per flagged hour, in dollars (optional)",rate)];
   const backup=h("button",{class:"btn",type:"button"},"Copy a backup of all jobs");
   backup.addEventListener("click",()=>copyText(JSON.stringify({settings:S.settings,jobs:S.jobs.map(j=>({...j,thumb:""}))}),backup));
   body.push(backup);
   openSheet("Settings",body,[h("button",{class:"btn",type:"button",onclick:closeSheet},"Cancel"),
     h("button",{class:"btn pri",type:"button",onclick:()=>{const p=Math.round(num(pct.value));if(!(p>=1&&p<=99)){pct.focus();return;}
-      st.pct=p;st.mine=boxes.filter(b=>b[1].checked).map(b=>b[0]);st.weekStart=Number(wk.value);st.rate=Math.max(0,Math.round(num(rate.value)*100)/100);closeSheet();Store.save("settings");render();}},"Save")]);
+      st.pct=p;st.mine=boxes.filter(b=>b[1].checked).map(b=>b[0]);st.weekStart=Number(wk.value);st.goal=Math.min(500,Math.max(0,r1(num(goal.value))));st.rate=Math.max(0,Math.round(num(rate.value)*100)/100);closeSheet();Store.save("settings");render();}},"Save")]);
 }
 function addExample(){
   const j=newJob({ro:"EXAMPLE",year:"2021",make:"Toyota",model:"Camry",color:"Silver",insurer:"Example job. Delete it any time.",
