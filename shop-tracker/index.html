@@ -252,6 +252,15 @@ label.ck,.half,.rline{border-width:1px;border-radius:10px}
 .sheet-h h2{font-size:19px;text-transform:none}
 .fab .btn{box-shadow:0 6px 18px rgba(16,40,90,.32)}
 .ph{border-width:1px;border-radius:10px}
+#toast{position:fixed;left:0;right:0;bottom:84px;z-index:30;padding:0 16px;pointer-events:none}
+.toastin{pointer-events:auto;max-width:688px;margin:0 auto;display:flex;gap:12px;align-items:center;background:var(--bar);color:#fff;border-radius:12px;padding:12px 14px;box-shadow:0 8px 26px rgba(0,0,0,.35)}
+.toastin .btn{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.3);color:#fff;box-shadow:none}
+.tot{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.tot>div{background:var(--raised);border:1px solid var(--line);border-radius:12px;padding:10px 12px;box-shadow:var(--shadow);min-width:0}
+.tot .num{font-size:24px;line-height:1.1}
+.tot .lab{font-size:12.5px;color:var(--muted);line-height:1.25;margin-top:2px}
+.tot .mine{border-color:var(--accent);background:var(--accent-soft)}
+.grp .gh{margin-left:auto;font-weight:600;letter-spacing:0;text-transform:none;font-size:13px}
 .hide{display:none!important}
 @media (max-width:400px){.tile .num{font-size:26px}.hero h2{font-size:30px}.steps span{font-size:10px}}
 </style>
@@ -264,6 +273,7 @@ label.ck,.half,.rline{border-width:1px;border-radius:10px}
 </div><nav class="tabs" id="tabs" aria-label="Sections"></nav></header>
 <main class="wrap" id="app"></main>
 <div id="fab"></div>
+<div id="toast"></div>
 <div id="sheetHost"></div>
 <input type="file" id="pickEst" accept="image/*" multiple class="hide">
 <input type="file" id="pickCar" accept="image/*" multiple class="hide">
@@ -512,7 +522,7 @@ const KIND={first:"First part",final:"Last part",extra:"Added hours",total:"Tota
 
 function localNote(app){if(Store.mode==="local")app.append(h("div",{class:"alert warn",style:"margin-top:12px"},"Jobs are saved on this phone or computer only. Open this page signed in to Claude to keep them on your account."));}
 function groupCards(listEl,groups){for(const g of groups){if(!g.jobs.length)continue;
-  listEl.append(h("div",{class:"grp"},g.name,h("span",{class:"num"},g.jobs.length)));for(const j of g.jobs)listEl.append(card(j));}}
+  listEl.append(h("div",{class:"grp"},g.name,h("span",{class:"num"},g.jobs.length),h("span",{class:"gh"},fh(g.jobs.reduce((t,j)=>t+calc(j).my,0))+" h")));for(const j of g.jobs)listEl.append(card(j));}}
 function hit(j,q){return !q||norm([j.ro,j.year,j.make,j.model,j.color,j.insurer,j.vin].join(" ")).includes(q);}
 
 /* tab 1: every car still in the shop */
@@ -536,6 +546,8 @@ function renderCars(app,fab){
   const fb=(k,t)=>h("button",{class:"chipbtn",type:"button","aria-pressed":String(f===k),onclick:()=>{S.view.filter=k;render();}},t+" "+counts[k]);
   const search=h("input",{type:"search",id:"q",placeholder:"Search RO, make, model",value:S.view.q,"aria-label":"Search cars in the shop"});
   search.addEventListener("input",()=>{S.view.q=search.value;draw();});
+  const shopH=r1(open.reduce((t,j)=>t+calc(j).my,0)),shopC=r1(open.reduce((t,j)=>t+calc(j).claimed,0));
+  app.append(h("p",{class:"small muted",style:"margin:0 0 12px"},open.length+" car"+(open.length===1?"":"s")+" in the shop with "+fh(shopH)+" h of my hours on "+(open.length===1?"it":"them")+". "+fh(shopC)+" h already on a check, "+fh(r1(shopH-shopC))+" h still to go."));
   app.append(h("div",{class:"filters"},fb("all","All cars"),fb("me","Needs me")),search);
   const listEl=h("div",{id:"cards"});app.append(listEl);
   function draw(){
@@ -667,6 +679,11 @@ function renderJob(app,j){
         j.total==="possible"?h("span",{class:"chip crit"},"Possible total"):null,
         j.total==="total"?h("span",{class:"chip crit"},"Total loss"):null)));
   app.append(hero);
+  if(j.labor.length){const p=S.settings.pct;
+    app.append(h("div",{class:"tot"},
+      h("div",{class:"mine"},h("div",{class:"num"},fh(c.my)+" h"),h("div",{class:"lab"},"my hours on this car")),
+      h("div",null,h("div",{class:"num"},fh(c.first)+" h"),h("div",{class:"lab"},p+"% at prep")),
+      h("div",null,h("div",{class:"num"},fh(j.total==="total"?0:r1(Math.max(0,c.my-c.first)))+" h"),h("div",{class:"lab"},(100-p)+"% when done"))));}
 
   /* stage */
   const st=h("div",{class:"sec"});
@@ -704,7 +721,10 @@ function renderJob(app,j){
     hs.append(h("div",{class:"split"},h1,h2));
     if(c.ready>0)hs.append(h("button",{class:"btn pri",type:"button",style:"margin-top:10px;width:100%",onclick:()=>claimReady(j)},"Add "+fh(c.ready)+" h to my check"));
     else if(!c.c1&&c.first>0)hs.append(h("button",{class:"link",type:"button",onclick:()=>confirmSheet("Claim early?","The car has not gone to paint yet. Claim the first "+p+"% ("+fh(c.first)+" h) anyway?","Claim "+fh(c.first)+" h",()=>addClaim(j,"first",c.first))},"Claim the first "+p+"% early"));
-    hs.append(h("p",{class:"small muted",style:"margin:8px 0 0"},"All labor on the estimate: "+fh(c.all)+" h. Counted as yours: "+S.settings.mine.map(t=>TYPE_NAME[t]).join(", ")+"."));
+    const bt=byType(j);
+    if(bt.length){hs.append(h("div",{class:"small muted",style:"font-weight:600;margin-top:12px"},"Hours on the estimate by type"));
+      for(const t of bt)hs.append(h("div",{class:"lrow"+(t.mine?"":" off")},h("span",{class:"num"},fh(t.hrs)),h("span",{class:"grow"},t.name),h("span",{class:"chip "+(t.mine?"good":"")},t.mine?"mine":"not mine")));
+      hs.append(h("div",{class:"lrow"},h("span",{class:"num"},fh(c.all)),h("b",{class:"grow"},"Whole estimate"),h("b",null,fh(c.my)+" h mine")));}
   }
   if(j.claims.length){
     hs.append(h("div",{style:"margin-top:10px"},j.claims.map(cl=>h("div",{class:"lrow"},
@@ -797,6 +817,18 @@ function renderJob(app,j){
   app.append(fs);
   app.append(historySection(j));
   app.append(h("button",{class:"btn danger",type:"button",style:"margin-top:16px;width:100%",onclick:()=>confirmSheet("Delete this job?","This removes "+vehName(j)+(j.ro?" (RO "+j.ro+")":"")+" with its parts, hours, claims and notes. It cannot be undone.","Delete job",()=>{TASKS.filter(t=>t.jobId===j.id).forEach(dropTask);S.jobs=S.jobs.filter(x=>x.id!==j.id);S.view.name="list";Store.save("job_"+j.id);render();},true)},"Delete this job"));
+}
+
+/* ---------- hours total at check-in ---------- */
+function hoursLine(j){const c=calc(j),p=S.settings.pct;
+  return fh(c.my)+" h are yours: "+fh(c.first)+" h when it moves to prep ("+p+"%) and "+fh(r1(c.my-c.first))+" h when reassembly is done ("+(100-p)+"%). The whole estimate is "+fh(c.all)+" h.";}
+function byType(j){const o={};for(const l of j.labor)o[l.type]=r1((o[l.type]||0)+num(l.hrs));return TYPES.filter(t=>o[t[0]]>0).map(t=>({k:t[0],name:t[1],hrs:o[t[0]],mine:S.settings.mine.includes(t[0])}));}
+let toastT=null;
+function toast(title,text){
+  const el=$("toast");el.textContent="";clearTimeout(toastT);
+  el.append(h("div",{class:"toastin",role:"status"},h("div",{class:"grow"},h("b",null,title),h("div",{class:"small"},text)),
+    h("button",{class:"btn sm",type:"button","aria-label":"Dismiss",onclick:()=>{el.textContent="";}},"OK")));
+  toastT=setTimeout(()=>{el.textContent="";},12000);
 }
 
 /* ---------- car history ---------- */
@@ -1243,6 +1275,7 @@ function finishTask(t,j,data){
       dropTask(t);
       j.log.push({t:(t.mode==="supp"?"Updated estimate":"Estimate")+" read from "+t.n+" photo"+(t.n>1?"s":"")+". Lines added up to the printed totals, so they were added automatically: "+r.addL+" labor line"+(r.addL===1?"":"s")+", "+r.addP+" part"+(r.addP===1?"":"s")+(r.chg?", "+r.chg+" changed":""),at:Date.now()});
       if(j.stage>=3)claimReady(j,true);
+      toast((t.mode==="supp"?"Updated estimate added: ":"Checked in: ")+vehName(j)+(j.ro?" · RO "+j.ro:""),hoursLine(j));
     }else{t.status="check";t.data=data;t.why=v.why;saveTask(t);if(t.mode==="new")fillVehicle(j,data);
       j.log.push({t:"Estimate read, waiting for your check before anything is added",at:Date.now()});}
   }else{
@@ -1339,6 +1372,9 @@ function reviewSheet(data,ctx){
       if(pt[k]==null||pt[k]==="")continue;const want=r1(num(pt[k])),got=r1(sums[k]);any=true;const ok=Math.abs(want-got)<0.05;
       checkBox.append(h("div",{class:"alert "+(ok?"good":"crit")},TYPE_NAME[k]+": lines add up to "+fh(got)+" h. The estimate's printed total is "+fh(want)+" h."+(ok?" They match.":" Off by "+fh(Math.abs(want-got))+" h. Find the line that is wrong or missing.")));
     }
+    if(rows.length){let mine=0,all=0;for(const r of rows){if(!r.inc.checked)continue;const hv=num(r.hrs.value),pv=num(r.paint.value);all+=hv+pv;if(S.settings.mine.includes(r.type.value))mine+=hv;if(S.settings.mine.includes("refinish"))mine+=pv;}
+      mine=r1(mine);const f1=r1(mine*S.settings.pct/100);
+      checkBox.append(h("div",{class:"alert info"},"Ticked lines total "+fh(all)+" h. "+fh(mine)+" h are yours: "+fh(f1)+" h at prep and "+fh(r1(mine-f1))+" h when reassembly is done."));}
     if(!any&&rows.length)checkBox.append(h("div",{class:"alert warn"},"The estimate's printed hour totals were not in the photos, so the reading could not be double-checked. Lines add up to "+fh(sums.body+sums.frame+sums.structural+sums.mechanical+sums.other)+" h labor and "+fh(sums.refinish)+" h paint. Compare with the totals on the paper."));
   }
   drawCheck();
@@ -1352,6 +1388,7 @@ function reviewSheet(data,ctx){
     const t=TASKS.find(x=>x.id===ctx.taskId);if(t)dropTask(t);
     if(j.stage>=3)claimReady(j,true);
     closeSheet();
+    toast((ctx.mode==="supp"?"Updated estimate added: ":"Checked in: ")+vehName(j)+(j.ro?" · RO "+j.ro:""),hoursLine(j));
     touch(j,(ctx.mode==="supp"?"Updated estimate checked by me: ":"Estimate checked by me: ")+r.addL+" labor line"+(r.addL===1?"":"s")+" and "+r.addP+" part"+(r.addP===1?"":"s")+" added"+(r.chg?", "+r.chg+" changed":""));
   });
 }
