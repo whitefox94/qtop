@@ -286,13 +286,19 @@ label.ck,.half,.rline{border-width:1px;border-radius:10px}
 .brow.crit{border-left-color:var(--crit);padding-left:10px}
 .bside{display:flex;flex-direction:column;gap:4px;align-items:flex-end;flex:none;max-width:45%}
 .bside .chip{white-space:normal;text-align:right}
-.swipe{position:relative;margin-bottom:8px;border-radius:12px;overflow:hidden;background:var(--accent)}
-.swipe .card{margin-bottom:0;position:relative;touch-action:pan-y;transition:transform .18s ease-out;user-select:none;-webkit-user-select:none}
-.swipebg{position:absolute;inset:0;display:flex;align-items:center;gap:8px;padding:0 16px;color:var(--accent-ink);font-weight:700;font-size:15px;max-width:240px}
-.swipebg .arrow{font-size:22px;line-height:1}
-.swipe.go{background:var(--good)}
-.swipe.go .swipebg{color:var(--raised)}
-@media (prefers-reduced-motion:reduce){.swipe .card{transition:none}}
+.colnav{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;margin:10px 0 6px}
+.colnav .mid{text-align:center;font-family:var(--display);font-weight:700;font-size:17px}
+.colnav .mid span{display:block;font-family:var(--body);font-weight:400;font-size:13px;color:var(--muted)}
+.bstrip button[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.pager{position:relative;display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;margin:0 -16px;padding:2px 16px 10px;scroll-padding-left:16px;scrollbar-width:none;overscroll-behavior-x:contain}
+.pager::-webkit-scrollbar{display:none}
+.col{flex:0 0 86%;min-width:0;scroll-snap-align:start;scroll-snap-stop:always;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column}
+.col h2{font-size:16px;display:flex;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--line);margin-bottom:10px}
+.col.none h2{color:var(--muted)}
+.col.none .lnum{background:var(--line);color:var(--muted)}
+.collist{overflow-y:auto;max-height:max(320px,calc(100vh - 400px));overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;padding:2px}
+.col .card{margin-bottom:0;border-bottom-left-radius:0;border-bottom-right-radius:0}
+.nextbtn{display:block;width:100%;min-height:42px;margin:0 0 12px;border:1px solid var(--line);border-top:0;border-radius:0 0 12px 12px;background:var(--accent-soft);color:var(--ink);font-weight:600;font-size:14.5px;cursor:pointer;padding:6px 10px}
 .hide{display:none!important}
 @media (max-width:400px){.tile .num{font-size:26px}.hero h2{font-size:30px}.steps span{font-size:10px}}
 </style>
@@ -585,15 +591,46 @@ function renderCars(app,fab){
   const shopH=r1(open.reduce((t,j)=>t+calc(j).my,0)),shopC=r1(open.reduce((t,j)=>t+calc(j).claimed,0));
   app.append(h("p",{class:"small muted",style:"margin:0 0 12px"},open.length+" car"+(open.length===1?"":"s")+" in the shop with "+fh(shopH)+" h of my hours on "+(open.length===1?"it":"them")+". "+fh(shopC)+" h already on a check, "+fh(r1(shopH-shopC))+" h still to go."));
   app.append(h("div",{class:"filters"},fb("all","All cars"),fb("me","Needs me")),search);
-  app.append(h("p",{class:"small muted",style:"margin:10px 0 0"},"Slide a car to the right to move it to the next step. Tap it to open it."));
-  const listEl=h("div",{id:"cards"});app.append(listEl);
-  function draw(){
-    listEl.textContent="";const q=norm(S.view.q);
-    const jobs=open.filter(j=>(f==="all"||needsMe(j))&&hit(j,q)).sort((a,b)=>(b.fast4-a.fast4)||((a.due||"9999").localeCompare(b.due||"9999"))||(a.created-b.created));
-    if(!jobs.length){listEl.append(h("p",{class:"muted",style:"padding:20px 0"},q?"Nothing in the shop matches that search. Finished cars are under History.":f==="me"?"Nothing needs you right now.":"No cars in the shop. Finished cars are under History."));return;}
-    groupCards(listEl,STAGES.map((st,i)=>({name:st.name,jobs:jobs.filter(j=>j.stage===i)})));
+  const strip=h("div",{class:"bstrip",style:"margin-top:10px"});
+  const prev=h("button",{class:"btn sm",type:"button","aria-label":"Previous step",onclick:()=>go((S.view.col||0)-1,true)},"‹ Back"),
+        next=h("button",{class:"btn sm",type:"button","aria-label":"Next step",onclick:()=>go((S.view.col||0)+1,true)},"Next ›"),mid=h("div",{class:"mid","aria-live":"polite"});
+  const pager=h("div",{class:"pager",id:"pager",tabindex:"0",role:"group","aria-label":"Repair steps side by side. Use the left and right arrow keys to change step."});
+  app.append(strip,h("div",{class:"colnav"},prev,mid,next),pager);
+  let cols=[];
+  function mark(){
+    const i=S.view.col||0;
+    [...strip.children].forEach((b,k)=>b.setAttribute("aria-pressed",String(k===i)));
+    prev.disabled=i<=0;next.disabled=i>=5;mid.textContent="";
+    const c=cols[i];if(c)mid.append(c.st.name,h("span",null,"Step "+(i+1)+" of 6 · "+(c.jobs.length?c.jobs.length+" car"+(c.jobs.length===1?"":"s"):"no cars")));
   }
-  draw();
+  function go(i,smooth){
+    i=Math.max(0,Math.min(5,i));S.view.col=i;const c=pager.children[i];
+    if(c)pager.scrollTo({left:Math.max(0,c.offsetLeft-16),behavior:smooth?"smooth":"auto"});
+    mark();
+  }
+  let st=null;
+  pager.addEventListener("scroll",()=>{clearTimeout(st);st=setTimeout(()=>{
+    let best=0,bd=1e9;[...pager.children].forEach((c,k)=>{const d=Math.abs(c.offsetLeft-16-pager.scrollLeft);if(d<bd){bd=d;best=k;}});
+    if(best!==S.view.col){S.view.col=best;mark();}},60);},{passive:true});
+  pager.addEventListener("keydown",e=>{if(e.key==="ArrowRight"){e.preventDefault();go((S.view.col||0)+1,true);}else if(e.key==="ArrowLeft"){e.preventDefault();go((S.view.col||0)-1,true);}});
+  function draw(first){
+    const q=norm(S.view.q);
+    const jobs=open.filter(j=>(f==="all"||needsMe(j))&&hit(j,q)).sort((a,b)=>(b.fast4-a.fast4)||((a.due||"9999").localeCompare(b.due||"9999"))||(a.created-b.created));
+    cols=STAGES.slice(0,6).map((stg,i)=>({st:stg,i,jobs:jobs.filter(j=>j.stage===i)}));
+    pager.textContent="";strip.textContent="";
+    for(const c of cols){
+      strip.append(h("button",{type:"button",class:c.jobs.length?"has":"","aria-pressed":"false","aria-label":c.st.name+", "+c.jobs.length+" cars",onclick:()=>go(c.i,true)},h("span",{class:"num"},c.jobs.length),h("span",{class:"lab"},c.st.short)));
+      const list=h("div",{class:"collist"});
+      if(!c.jobs.length)list.append(h("p",{class:"small muted",style:"margin:6px 2px"},q?"No car in this step matches the search.":f==="me"?"Nothing in this step needs you.":"No cars in this step."));
+      for(const j of c.jobs)list.append(card(j),h("button",{class:"nextbtn",type:"button",onclick:()=>advanceSheet(j)},c.st.next+" ›"));
+      pager.append(h("section",{class:"col"+(c.jobs.length?"":" none"),"aria-label":c.st.name},
+        h("h2",null,h("span",{class:"lnum"},c.i+1),h("span",{class:"grow"},c.st.name),h("span",{class:"small muted",style:"font-weight:600"},c.jobs.length?c.jobs.length+" · "+fh(c.jobs.reduce((t,j)=>t+calc(j).my,0))+" h":"empty")),list));
+    }
+    let i=S.view.col;
+    if(i==null||i<0||i>5||(!cols[i].jobs.length&&(first===true||!!q))){const k=cols.findIndex(c=>c.jobs.length);i=k>=0?k:(i==null?0:i);}
+    go(i,false);
+  }
+  draw(S.view.col==null);
   fab.append(h("div",{class:"fab"},h("button",{class:"btn pri big",type:"button",onclick:addVehicleSheet},"+ Add a vehicle")));
 }
 
@@ -716,7 +753,7 @@ function rail(j){
 function card(j){
   const a=attn(j),c=calc(j);
   const lv=a.some(x=>x.lv==="crit")?" crit":a.some(x=>x.lv==="warn")?" attn":isClosed(j)?" done":"";
-  const btn=h("button",{class:"card"+lv,type:"button",onclick:()=>{if(btn._slid){btn._slid=false;return;}openJob(j);}},
+  const btn=h("button",{class:"card"+lv,type:"button",onclick:()=>openJob(j)},
     j.thumb?h("img",{class:"thumb",src:j.thumb,alt:""}):null,
     h("div",{class:"grow"},
       h("h3",null,vehName(j)),
@@ -726,27 +763,7 @@ function card(j){
         (()=>{const d=dueInfo(j);return d&&!d.closed&&d.days>0?h("span",{class:"chip due"},d.s):null;})(),
         j.total==="total"?h("span",{class:"chip crit"},"Total loss"):null,
         a.filter(x=>x.lv!=="info"||x.task).map(x=>h("span",{class:"chip "+(x.lv==="info"?"":x.lv)},x.s)))));
-  return isClosed(j)?btn:slideWrap(btn,j);
-}
-/* slide a car to the right to move it on. Letting go past the mark opens that step's checks; nothing moves until they are confirmed. */
-function slideWrap(btn,j){
-  const bg=h("div",{class:"swipebg","aria-hidden":"true"},h("span",null,"Next: "+STAGES[j.stage].next),h("span",{class:"arrow"},"›"));
-  const wrap=h("div",{class:"swipe"},bg,btn);
-  let sx=0,sy=0,dx=0,drag=false,pid=null;const MARK=96;
-  btn.addEventListener("pointerdown",e=>{if(e.pointerType==="mouse"&&e.button!==0)return;sx=e.clientX;sy=e.clientY;dx=0;drag=false;btn._slid=false;pid=e.pointerId;});
-  btn.addEventListener("pointermove",e=>{
-    if(pid!==e.pointerId)return;const x=e.clientX-sx,y=e.clientY-sy;
-    if(!drag){if(x>12&&Math.abs(x)>Math.abs(y)*1.5){drag=true;btn._slid=true;try{btn.setPointerCapture(pid);}catch(_){}}else return;}
-    dx=Math.max(0,Math.min(x,240));btn.style.transition="none";btn.style.transform="translateX("+dx+"px)";wrap.classList.toggle("go",dx>=MARK);
-  });
-  const end=e=>{
-    if(pid!==e.pointerId)return;pid=null;const fire=drag&&dx>=MARK&&e.type==="pointerup";
-    btn.style.transition="";btn.style.transform="";wrap.classList.remove("go");drag=false;
-    if(btn._slid)setTimeout(()=>{btn._slid=false;},350);
-    if(fire)advanceSheet(j);
-  };
-  btn.addEventListener("pointerup",end);btn.addEventListener("pointercancel",end);
-  return wrap;
+  return btn;
 }
 
 /* ---------- job page ---------- */
