@@ -44,7 +44,7 @@ h1,h2,h3{font-family:var(--display);font-weight:600;margin:0;text-wrap:balance;l
 header.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:2px solid var(--ink)}
 .topin{max-width:720px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:10px}
 .topin h1{font-size:26px;text-transform:uppercase;flex:1;min-width:0;line-height:1}
-.tabs{max-width:720px;margin:0 auto;padding:0 16px;display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.tabs{max-width:720px;margin:0 auto;padding:0 12px;display:grid;grid-template-columns:repeat(4,auto);justify-content:space-between;gap:2px}
 .tabs button{min-height:44px;border:0;border-bottom:5px solid transparent;background:none;font-family:var(--display);font-weight:600;font-size:19px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);cursor:pointer;padding:2px 4px}
 .tabs button[aria-current="page"]{color:var(--ink);border-bottom-color:var(--accent)}
 .tabs .n{font-size:14px;color:var(--muted);margin-left:5px}
@@ -269,6 +269,23 @@ label.ck,.half,.rline{border-width:1px;border-radius:10px}
 .duerow.warn{border-left-color:var(--warn);background:var(--warn-bg)}
 .duerow.crit{border-left-color:var(--crit);background:var(--crit-bg)}
 .chip.due{background:var(--accent-soft);border-color:transparent;color:var(--ink)}
+.bstrip{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-bottom:4px}
+.bstrip button{border:1px solid var(--line);background:var(--raised);border-radius:10px;padding:8px 2px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;box-shadow:var(--shadow)}
+.bstrip .num{font-size:22px;line-height:1;color:var(--muted)}
+.bstrip .has{border-color:var(--accent);background:var(--accent-soft)}
+.bstrip .has .num{color:var(--ink)}
+.bstrip .lab{font-size:11px;color:var(--muted);line-height:1.15;text-align:center;overflow-wrap:anywhere}
+.lane{background:var(--raised);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);margin-top:10px;padding:12px 14px;scroll-margin-top:110px}
+.lane.none{background:transparent;box-shadow:none;padding:8px 14px}
+.lane h2{font-size:16px;display:flex;align-items:center;gap:10px}
+.lnum{width:24px;height:24px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-size:13px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.lane.none .lnum{background:var(--line);color:var(--muted)}
+.lane.none h2{color:var(--muted)}
+.brow{display:flex;width:100%;gap:10px;align-items:center;text-align:left;background:none;border:0;border-top:1px solid var(--line);border-left:4px solid transparent;margin-top:10px;padding:10px 0 0 0;cursor:pointer}
+.brow.warn{border-left-color:var(--warn);padding-left:10px}
+.brow.crit{border-left-color:var(--crit);padding-left:10px}
+.bside{display:flex;flex-direction:column;gap:4px;align-items:flex-end;flex:none;max-width:45%}
+.bside .chip{white-space:normal;text-align:right}
 .hide{display:none!important}
 @media (max-width:400px){.tile .num{font-size:26px}.hero h2{font-size:30px}.steps span{font-size:10px}}
 </style>
@@ -515,9 +532,9 @@ function render(){
   drawTabs(!!j);
   if(j)renderJob(app,j);
   else{S.view.name="list";$("title").textContent="Job Tracker";
-    if(S.view.tab==="hours")renderHours(app);else if(S.view.tab==="history")renderHistory(app);else renderCars(app,fab);}
+    if(S.view.tab==="board")renderBoard(app);else if(S.view.tab==="hours")renderHours(app);else if(S.view.tab==="history")renderHistory(app);else renderCars(app,fab);}
 }
-const TABS=[["cars","Cars"],["hours","My hours"],["history","History"]];
+const TABS=[["cars","Cars"],["board","Board"],["hours","My hours"],["history","History"]];
 function goTab(k){S.view.name="list";S.view.tab=k;try{if(location.hash!=="#"+k)location.hash=k;}catch(e){}render();window.scrollTo(0,0);}
 function drawTabs(onJob){
   const el=$("tabs");el.textContent="";
@@ -570,6 +587,34 @@ function renderCars(app,fab){
   }
   draw();
   fab.append(h("div",{class:"fab"},h("button",{class:"btn pri big",type:"button",onclick:addVehicleSheet},"+ Add a vehicle")));
+}
+
+/* board tab: where every car is right now, step by step */
+function inStep(j){const x=j.steps.length?j.steps[j.steps.length-1]:null;return x&&x.s===j.stage?x.at:j.created;}
+function renderBoard(app){
+  localNote(app);
+  const open=S.jobs.filter(j=>!isClosed(j));
+  if(!open.length){app.append(h("div",{class:"empty stack"},h("h2",null,"No cars in the shop"),h("p",{class:"muted"},"Once you add a car, this board shows which step every car is in."),
+    h("button",{class:"btn pri big",type:"button",onclick:addVehicleSheet},"Add a vehicle")));return;}
+  const lanes=STAGES.slice(0,6).map((st,i)=>({st,i,jobs:open.filter(j=>j.stage===i).sort((a,b)=>(b.fast4-a.fast4)||((a.due||"9999").localeCompare(b.due||"9999"))||(inStep(a)-inStep(b)))}));
+  app.append(h("p",{class:"small muted",style:"margin:14px 0 8px"},open.length+" car"+(open.length===1?"":"s")+" in the shop. Tap a step to jump to it, or a car to open it."));
+  app.append(h("div",{class:"bstrip"},lanes.map(l=>h("button",{type:"button",class:l.jobs.length?"has":"",onclick:()=>{const el=$("lane"+l.i);if(el)el.scrollIntoView({behavior:"smooth",block:"start"});}},
+    h("span",{class:"num"},l.jobs.length),h("span",{class:"lab"},l.st.short)))));
+  const now=Date.now();
+  for(const l of lanes){
+    const lane=h("section",{class:"lane"+(l.jobs.length?"":" none"),id:"lane"+l.i},
+      h("h2",null,h("span",{class:"lnum"},l.i+1),h("span",{class:"grow"},l.st.name),
+        h("span",{class:"small muted",style:"font-weight:600"},l.jobs.length?l.jobs.length+" car"+(l.jobs.length===1?"":"s")+" · "+fh(l.jobs.reduce((t,j)=>t+calc(j).my,0))+" h":"empty")));
+    for(const j of l.jobs){const a=attn(j),d=dueInfo(j),lv=a.some(x=>x.lv==="crit")?"crit":a.some(x=>x.lv==="warn")?"warn":"";
+      lane.append(h("button",{class:"brow "+lv,type:"button",onclick:()=>openJob(j)},
+        h("span",{class:"grow"},h("b",null,vehName(j)),j.fast4?h("span",{class:"chip fast",style:"margin-left:6px"},"Fast 4"):null,h("br"),
+          h("span",{class:"small muted"},[j.ro?"RO "+j.ro:"No RO","here "+fdur(now-inStep(j)),fh(calc(j).my)+" h"].join(" · "))),
+        h("span",{class:"bside"},d?h("span",{class:"chip "+(d.lv||"due")},d.days<0?"Overdue":d.s):null,
+          a.filter(x=>x.lv!=="info"&&!/^(Due|Overdue)/.test(x.s)).slice(0,1).map(x=>h("span",{class:"chip "+x.lv},x.s)))));}
+    app.append(lane);
+  }
+  const tot=S.jobs.filter(j=>j.total==="possible"&&!isClosed(j));
+  if(tot.length)app.append(h("p",{class:"small muted",style:"margin-top:12px"},tot.length+" car"+(tot.length===1?" is":"s are")+" marked possible total."));
 }
 
 /* tab 2: hours on my check */
