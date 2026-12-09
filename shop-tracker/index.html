@@ -286,6 +286,13 @@ label.ck,.half,.rline{border-width:1px;border-radius:10px}
 .brow.crit{border-left-color:var(--crit);padding-left:10px}
 .bside{display:flex;flex-direction:column;gap:4px;align-items:flex-end;flex:none;max-width:45%}
 .bside .chip{white-space:normal;text-align:right}
+.swipe{position:relative;margin-bottom:8px;border-radius:12px;overflow:hidden;background:var(--accent)}
+.swipe .card{margin-bottom:0;position:relative;touch-action:pan-y;transition:transform .18s ease-out;user-select:none;-webkit-user-select:none}
+.swipebg{position:absolute;inset:0;display:flex;align-items:center;gap:8px;padding:0 16px;color:var(--accent-ink);font-weight:700;font-size:15px;max-width:240px}
+.swipebg .arrow{font-size:22px;line-height:1}
+.swipe.go{background:var(--good)}
+.swipe.go .swipebg{color:var(--raised)}
+@media (prefers-reduced-motion:reduce){.swipe .card{transition:none}}
 .hide{display:none!important}
 @media (max-width:400px){.tile .num{font-size:26px}.hero h2{font-size:30px}.steps span{font-size:10px}}
 </style>
@@ -578,6 +585,7 @@ function renderCars(app,fab){
   const shopH=r1(open.reduce((t,j)=>t+calc(j).my,0)),shopC=r1(open.reduce((t,j)=>t+calc(j).claimed,0));
   app.append(h("p",{class:"small muted",style:"margin:0 0 12px"},open.length+" car"+(open.length===1?"":"s")+" in the shop with "+fh(shopH)+" h of my hours on "+(open.length===1?"it":"them")+". "+fh(shopC)+" h already on a check, "+fh(r1(shopH-shopC))+" h still to go."));
   app.append(h("div",{class:"filters"},fb("all","All cars"),fb("me","Needs me")),search);
+  app.append(h("p",{class:"small muted",style:"margin:10px 0 0"},"Slide a car to the right to move it to the next step. Tap it to open it."));
   const listEl=h("div",{id:"cards"});app.append(listEl);
   function draw(){
     listEl.textContent="";const q=norm(S.view.q);
@@ -708,7 +716,7 @@ function rail(j){
 function card(j){
   const a=attn(j),c=calc(j);
   const lv=a.some(x=>x.lv==="crit")?" crit":a.some(x=>x.lv==="warn")?" attn":isClosed(j)?" done":"";
-  return h("button",{class:"card"+lv,type:"button",onclick:()=>openJob(j)},
+  const btn=h("button",{class:"card"+lv,type:"button",onclick:()=>{if(btn._slid){btn._slid=false;return;}openJob(j);}},
     j.thumb?h("img",{class:"thumb",src:j.thumb,alt:""}):null,
     h("div",{class:"grow"},
       h("h3",null,vehName(j)),
@@ -718,6 +726,27 @@ function card(j){
         (()=>{const d=dueInfo(j);return d&&!d.closed&&d.days>0?h("span",{class:"chip due"},d.s):null;})(),
         j.total==="total"?h("span",{class:"chip crit"},"Total loss"):null,
         a.filter(x=>x.lv!=="info"||x.task).map(x=>h("span",{class:"chip "+(x.lv==="info"?"":x.lv)},x.s)))));
+  return isClosed(j)?btn:slideWrap(btn,j);
+}
+/* slide a car to the right to move it on. Letting go past the mark opens that step's checks; nothing moves until they are confirmed. */
+function slideWrap(btn,j){
+  const bg=h("div",{class:"swipebg","aria-hidden":"true"},h("span",null,"Next: "+STAGES[j.stage].next),h("span",{class:"arrow"},"›"));
+  const wrap=h("div",{class:"swipe"},bg,btn);
+  let sx=0,sy=0,dx=0,drag=false,pid=null;const MARK=96;
+  btn.addEventListener("pointerdown",e=>{if(e.pointerType==="mouse"&&e.button!==0)return;sx=e.clientX;sy=e.clientY;dx=0;drag=false;btn._slid=false;pid=e.pointerId;});
+  btn.addEventListener("pointermove",e=>{
+    if(pid!==e.pointerId)return;const x=e.clientX-sx,y=e.clientY-sy;
+    if(!drag){if(x>12&&Math.abs(x)>Math.abs(y)*1.5){drag=true;btn._slid=true;try{btn.setPointerCapture(pid);}catch(_){}}else return;}
+    dx=Math.max(0,Math.min(x,240));btn.style.transition="none";btn.style.transform="translateX("+dx+"px)";wrap.classList.toggle("go",dx>=MARK);
+  });
+  const end=e=>{
+    if(pid!==e.pointerId)return;pid=null;const fire=drag&&dx>=MARK&&e.type==="pointerup";
+    btn.style.transition="";btn.style.transform="";wrap.classList.remove("go");drag=false;
+    if(btn._slid)setTimeout(()=>{btn._slid=false;},350);
+    if(fire)advanceSheet(j);
+  };
+  btn.addEventListener("pointerup",end);btn.addEventListener("pointercancel",end);
+  return wrap;
 }
 
 /* ---------- job page ---------- */
@@ -1062,7 +1091,7 @@ function advanceSheet(j){
   const go=h("button",{class:"btn pri",type:"button"},"Move to "+STAGES[from+1].name);
   function chk(){go.disabled=blockers.length>0||!checks.every(x=>x.checked)||!valid();}
   checks.forEach(x=>x.addEventListener("change",chk));chk();
-  go.addEventListener("click",()=>{if(go.disabled)return;extra();j.stage=from+1;j.steps.push({s:j.stage,at:Date.now()});claimReady(j,true);closeSheet();touch(j,STAGES[from].name+" → "+STAGES[from+1].name);window.scrollTo(0,0);});
+  go.addEventListener("click",()=>{if(go.disabled)return;extra();j.stage=from+1;j.steps.push({s:j.stage,at:Date.now()});claimReady(j,true);closeSheet();touch(j,STAGES[from].name+" → "+STAGES[from+1].name);if(S.view.name==="job")window.scrollTo(0,0);});
   if(blockers.length)body.push(h("p",{class:"small muted",style:"margin:0"},"Fix the red items, then come back to this step."));
   openSheet(STAGES[from].next+"?",body,[h("button",{class:"btn",type:"button",onclick:closeSheet},"Not yet"),go]);
 }
